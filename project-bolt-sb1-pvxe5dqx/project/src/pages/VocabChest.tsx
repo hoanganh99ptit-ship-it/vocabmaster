@@ -715,7 +715,7 @@ export function VocabChest({ onNavigate }: VocabChestProps = {}) {
                     </span>
                   </div>
                   <span className={`text-xs font-black ${theme === 'cinema' ? 'text-amber-300 font-mono' : 'text-sky-600'}`}>
-                    {weeklyGoal.quizReviewed}/{weeklyGoal.quizTarget} {lang === 'vi' ? 'từ' : 'words'} ({quizPercent}%)
+                    {weeklyGoal.quizReviewed}/{weeklyGoal.quizTarget} {lang === 'vi' ? 'câu đúng' : 'words'} ({quizPercent}%)
                   </span>
                 </div>
                 <div className={`w-full rounded-full h-2 overflow-hidden mb-2 ${
@@ -736,7 +736,7 @@ export function VocabChest({ onNavigate }: VocabChestProps = {}) {
                   <span>
                     {weeklyGoal.quizReviewed >= weeklyGoal.quizTarget
                       ? (lang === 'vi' ? '✓ Đã đạt chỉ tiêu' : '✓ Target achieved')
-                      : (lang === 'vi' ? `Còn ${Math.max(0, weeklyGoal.quizTarget - weeklyGoal.quizReviewed)} từ` : `${Math.max(0, weeklyGoal.quizTarget - weeklyGoal.quizReviewed)} remaining`)}
+                      : (lang === 'vi' ? `Còn ${Math.max(0, weeklyGoal.quizTarget - weeklyGoal.quizReviewed)} câu đúng` : `${Math.max(0, weeklyGoal.quizTarget - weeklyGoal.quizReviewed)} remaining`)}
                   </span>
                   {onNavigate && (
                     <button
@@ -766,7 +766,7 @@ export function VocabChest({ onNavigate }: VocabChestProps = {}) {
                     </span>
                   </div>
                   <span className={`text-xs font-black ${theme === 'cinema' ? 'text-emerald-400 font-mono' : 'text-emerald-600'}`}>
-                    {weeklyGoal.clozeReviewed}/{weeklyGoal.clozeTarget} {lang === 'vi' ? 'câu' : 'sentences'} ({clozePercent}%)
+                    {weeklyGoal.clozeReviewed}/{weeklyGoal.clozeTarget} {lang === 'vi' ? 'câu đúng' : 'sentences'} ({clozePercent}%)
                   </span>
                 </div>
                 <div className={`w-full rounded-full h-2 overflow-hidden mb-2 ${
@@ -787,7 +787,7 @@ export function VocabChest({ onNavigate }: VocabChestProps = {}) {
                   <span>
                     {weeklyGoal.clozeReviewed >= weeklyGoal.clozeTarget
                       ? (lang === 'vi' ? '✓ Đã đạt chỉ tiêu' : '✓ Target achieved')
-                      : (lang === 'vi' ? `Còn ${Math.max(0, weeklyGoal.clozeTarget - weeklyGoal.clozeReviewed)} câu` : `${Math.max(0, weeklyGoal.clozeTarget - weeklyGoal.clozeReviewed)} remaining`)}
+                      : (lang === 'vi' ? `Còn ${Math.max(0, weeklyGoal.clozeTarget - weeklyGoal.clozeReviewed)} câu đúng` : `${Math.max(0, weeklyGoal.clozeTarget - weeklyGoal.clozeReviewed)} remaining`)}
                   </span>
                   {onNavigate && (
                     <button

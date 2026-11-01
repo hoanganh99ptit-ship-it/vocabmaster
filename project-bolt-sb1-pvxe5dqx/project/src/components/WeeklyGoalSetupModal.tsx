@@ -222,7 +222,7 @@ export function WeeklyGoalSetupModal({ currentGoal, isOpen, onClose, onSaved }: 
                       {lang === 'vi' ? 'Trắc nghiệm (Quiz)' : 'Multiple Choice'}
                     </h3>
                     <span className="text-[11px] text-slate-400 block">
-                      {lang === 'vi' ? 'Ôn phản xạ từ vựng' : 'Fast recall'}
+                      {lang === 'vi' ? 'Ôn phản xạ (chỉ tính câu làm đúng)' : 'Fast recall (correct only)'}
                     </span>
                   </div>
                 </div>
@@ -297,7 +297,7 @@ export function WeeklyGoalSetupModal({ currentGoal, isOpen, onClose, onSaved }: 
                       {lang === 'vi' ? 'Đục lỗ ngữ cảnh' : 'Context Cloze'}
                     </h3>
                     <span className="text-[11px] text-slate-400 block">
-                      {lang === 'vi' ? 'Hiểu sâu cách dùng từ' : 'Sentence filling'}
+                      {lang === 'vi' ? 'Ngữ cảnh trong câu (chỉ tính câu làm đúng)' : 'Sentence filling (correct only)'}
                     </span>
                   </div>
                 </div>

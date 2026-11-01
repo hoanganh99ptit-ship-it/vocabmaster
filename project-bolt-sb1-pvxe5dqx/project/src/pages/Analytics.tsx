@@ -400,7 +400,7 @@ export function Analytics({ onNavigate }: AnalyticsProps) {
                             {lang === 'vi' ? 'Luyện trắc nghiệm (Quiz)' : 'Multiple Choice Quiz'}
                           </h3>
                           <span className="text-[11px] text-slate-400 block">
-                            {lang === 'vi' ? 'Ôn phản xạ nhanh nghĩa từ vựng' : 'Fast active recall practice'}
+                            {lang === 'vi' ? 'Ôn phản xạ nhanh (chỉ tính câu làm đúng)' : 'Fast active recall (correct answers count)'}
                           </span>
                         </div>
                       </div>
@@ -428,7 +428,7 @@ export function Analytics({ onNavigate }: AnalyticsProps) {
                     <div className="flex items-baseline justify-between mb-2 mt-4">
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-3xl font-black text-white">{weeklyGoal.quizReviewed}</span>
-                        <span className="text-sm font-semibold text-slate-400">/ {weeklyGoal.quizTarget} {lang === 'vi' ? 'từ' : 'words'}</span>
+                        <span className="text-sm font-semibold text-slate-400">/ {weeklyGoal.quizTarget} {lang === 'vi' ? 'câu đúng' : 'words'}</span>
                       </div>
                       <span className="text-xl font-black text-sky-400">{quizPercent}%</span>
                     </div>
@@ -456,7 +456,7 @@ export function Analytics({ onNavigate }: AnalyticsProps) {
                         </>
                       ) : (
                         lang === 'vi'
-                          ? `Còn ${Math.max(0, weeklyGoal.quizTarget - weeklyGoal.quizReviewed)} từ nữa`
+                          ? `Còn ${Math.max(0, weeklyGoal.quizTarget - weeklyGoal.quizReviewed)} câu đúng nữa`
                           : `${Math.max(0, weeklyGoal.quizTarget - weeklyGoal.quizReviewed)} words remaining`
                       )}
                     </span>
@@ -492,7 +492,7 @@ export function Analytics({ onNavigate }: AnalyticsProps) {
                             {lang === 'vi' ? 'Đục lỗ ngữ cảnh (Cloze)' : 'Context Cloze Test'}
                           </h3>
                           <span className="text-[11px] text-slate-400 block">
-                            {lang === 'vi' ? 'Nhớ sâu cách dùng từ trong câu' : 'In-context sentence filling'}
+                            {lang === 'vi' ? 'Nhớ sâu ngữ cảnh (chỉ tính câu làm đúng)' : 'In-context filling (correct answers count)'}
                           </span>
                         </div>
                       </div>
@@ -520,7 +520,7 @@ export function Analytics({ onNavigate }: AnalyticsProps) {
                     <div className="flex items-baseline justify-between mb-2 mt-4">
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-3xl font-black text-white">{weeklyGoal.clozeReviewed}</span>
-                        <span className="text-sm font-semibold text-slate-400">/ {weeklyGoal.clozeTarget} {lang === 'vi' ? 'câu' : 'sentences'}</span>
+                        <span className="text-sm font-semibold text-slate-400">/ {weeklyGoal.clozeTarget} {lang === 'vi' ? 'câu đúng' : 'sentences'}</span>
                       </div>
                       <span className="text-xl font-black text-emerald-400">{clozePercent}%</span>
                     </div>
@@ -548,7 +548,7 @@ export function Analytics({ onNavigate }: AnalyticsProps) {
                         </>
                       ) : (
                         lang === 'vi'
-                          ? `Còn ${Math.max(0, weeklyGoal.clozeTarget - weeklyGoal.clozeReviewed)} câu nữa`
+                          ? `Còn ${Math.max(0, weeklyGoal.clozeTarget - weeklyGoal.clozeReviewed)} câu đúng nữa`
                           : `${Math.max(0, weeklyGoal.clozeTarget - weeklyGoal.clozeReviewed)} sentences remaining`
                       )}
                     </span>

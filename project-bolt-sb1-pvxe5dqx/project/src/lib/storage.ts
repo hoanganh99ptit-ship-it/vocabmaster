@@ -651,17 +651,21 @@ export function saveStreakData(data: StreakData, skipSync = false): void {
 
 export function recordStudyActivity(
   wordsCount = 1,
-  type?: 'quiz' | 'cloze' | 'typing' | 'sentence'
+  type?: 'quiz' | 'cloze' | 'typing' | 'sentence',
+  isCorrect = true
 ): { goal: WeeklyGoal; streak: StreakData; justCompletedGoal: boolean } {
   const goal = getWeeklyGoal();
   const wasAchieved = goal.quizReviewed >= goal.quizTarget && goal.clozeReviewed >= goal.clozeTarget;
 
-  if (type === 'quiz') {
-    goal.quizReviewed += Math.max(1, wordsCount);
-  } else if (type === 'cloze') {
-    goal.clozeReviewed += Math.max(1, wordsCount);
+  // Only count towards goal progress if the answer is correct
+  if (isCorrect) {
+    if (type === 'quiz') {
+      goal.quizReviewed += Math.max(1, wordsCount);
+    } else if (type === 'cloze') {
+      goal.clozeReviewed += Math.max(1, wordsCount);
+    }
+    goal.reviewedCount += Math.max(1, wordsCount);
   }
-  goal.reviewedCount += Math.max(1, wordsCount);
 
   let justCompletedGoal = false;
   const isNowAchieved = goal.quizReviewed >= goal.quizTarget && goal.clozeReviewed >= goal.clozeTarget;
@@ -740,10 +744,11 @@ export function addPracticeRecord(record: PracticeRecord) {
     // noop
   }
   // Automatically increment weekly review count & streak with specific exercise type
-  recordStudyActivity(1, record.type);
+  // Only correct answers count towards weekly goal progress
+  recordStudyActivity(1, record.type, record.correct);
 
-  // If a penalty lockout is currently active, credit progress towards resolving it
-  if (record.type === 'quiz' || record.type === 'cloze') {
+  // If a penalty lockout is currently active, credit progress towards resolving it only for correct answers
+  if (record.correct && (record.type === 'quiz' || record.type === 'cloze')) {
     recordPenaltyActivity(record.type, 1);
   }
 }
