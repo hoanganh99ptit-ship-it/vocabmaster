@@ -13,13 +13,14 @@ import {
   PenTool,
   Layers,
   BarChart3,
+  ListTodo,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
-import { getStreakData } from '@/lib/storage';
+import { getStreakData, getTodoNotes } from '@/lib/storage';
 import { isSoundEnabled, toggleSound } from '@/lib/soundEffects';
 import { AuthModal } from './AuthModal';
 import type { TabKey } from '@/lib/types';
@@ -43,6 +44,7 @@ const TABS: {
   { key: 'typing', labelKey: 'tabTyping', icon: Keyboard, descriptionVi: 'Luyện gõ từ vựng', descriptionEn: 'Typing test' },
   { key: 'sentence', labelKey: 'tabSentence', icon: PenTool, descriptionVi: 'Luyện đặt câu ngữ pháp', descriptionEn: 'Sentence building' },
   { key: 'cloze', labelKey: 'tabCloze', icon: Layers, descriptionVi: 'Đục lỗ ngữ cảnh', descriptionEn: 'Cloze test' },
+  { key: 'todos', labelKey: 'tabTodos', icon: ListTodo, descriptionVi: 'Ghi chú việc cần làm', descriptionEn: 'Study to-do & notes' },
   { key: 'analytics', labelKey: 'tabAnalytics', icon: BarChart3, descriptionVi: 'Thống kê & Mục tiêu tuần', descriptionEn: 'Skill stats & weekly goals' },
 ];
 
@@ -54,6 +56,7 @@ export function Header({ activeTab, onTabChange }: HeaderProps) {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(() => isSoundEnabled());
+  const [pendingTodoCount, setPendingTodoCount] = useState(() => getTodoNotes().filter((n) => !n.completed).length);
   const streak = getStreakData();
 
   useEffect(() => {
@@ -61,8 +64,17 @@ export function Header({ activeTab, onTabChange }: HeaderProps) {
       const ce = e as CustomEvent<{ enabled: boolean }>;
       setSfxEnabled(ce.detail?.enabled ?? isSoundEnabled());
     };
+    const handleTodosChange = () => {
+      setPendingTodoCount(getTodoNotes().filter((n) => !n.completed).length);
+    };
     window.addEventListener('vocabmaster_sfx_toggle', handleSfxChange);
-    return () => window.removeEventListener('vocabmaster_sfx_toggle', handleSfxChange);
+    window.addEventListener('vocabmaster_todos_updated', handleTodosChange);
+    window.addEventListener('vocabmaster_sync_completed', handleTodosChange);
+    return () => {
+      window.removeEventListener('vocabmaster_sfx_toggle', handleSfxChange);
+      window.removeEventListener('vocabmaster_todos_updated', handleTodosChange);
+      window.removeEventListener('vocabmaster_sync_completed', handleTodosChange);
+    };
   }, []);
 
   const handleToggleSound = () => {
@@ -146,6 +158,15 @@ export function Header({ activeTab, onTabChange }: HeaderProps) {
                         : (theme === 'cinema' ? 'text-amber-400/80' : theme === 'retro' ? 'text-amber-700/60' : 'text-slate-400')
                     }`} />
                     <span>{t(tab.labelKey)}</span>
+                    {tab.key === 'todos' && pendingTodoCount > 0 && (
+                      <span className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold leading-tight ${
+                        isActive
+                          ? (theme === 'cinema' ? 'bg-stone-950/20 text-stone-950' : 'bg-sky-600 text-white')
+                          : (theme === 'cinema' ? 'bg-amber-500/25 text-amber-300' : 'bg-sky-100 text-sky-700')
+                      }`}>
+                        {pendingTodoCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}

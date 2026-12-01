@@ -30,7 +30,26 @@ export type TabKey =
   | 'typing'
   | 'sentence'
   | 'cloze'
+  | 'todos'
   | 'analytics';
+
+export type TodoPriority = 'low' | 'medium' | 'high';
+
+export type TodoCategory = 'vocab' | 'grammar' | 'listening' | 'speaking' | 'other';
+
+export interface TodoNote {
+  id: string;
+  title: string;
+  note?: string;
+  completed: boolean;
+  pinned?: boolean;
+  priority: TodoPriority;
+  category: TodoCategory;
+  dueDate?: string; // YYYY-MM-DD
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+}
 
 export interface ParsedVocab {
   word: string;

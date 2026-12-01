@@ -9,10 +9,13 @@ import {
   saveStreakData,
   getCurrentWeekKey,
   setStorageSyncCallback,
+  getTodoNotes,
+  saveTodoNotes,
   type WeeklyGoal,
   type ActivePenalty,
   type StreakData,
 } from '@/lib/storage';
+import type { TodoNote } from '@/lib/types';
 import type { User } from '@supabase/supabase-js';
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -39,8 +42,9 @@ export async function pushUserDataToCloud(immediate = false): Promise<void> {
       const goal = getWeeklyGoal();
       const penalty = getActivePenalty();
       const streak = getStreakData();
+      const todos = getTodoNotes();
 
-      const payload = JSON.stringify({ goal, penalty, streak });
+      const payload = JSON.stringify({ goal, penalty, streak, todos });
       if (payload === lastPushedPayload) {
         return;
       }
@@ -51,6 +55,7 @@ export async function pushUserDataToCloud(immediate = false): Promise<void> {
           weekly_goal: goal,
           active_penalty: penalty,
           streak_data: streak,
+          todo_notes: todos,
           last_synced_at: new Date().toISOString(),
         },
       });
@@ -95,6 +100,7 @@ export async function syncUserDataWithCloud(currentUser?: User | null): Promise<
     const remoteGoal = metadata.weekly_goal as WeeklyGoal | undefined;
     const remotePenalty = metadata.active_penalty as ActivePenalty | undefined;
     const remoteStreak = metadata.streak_data as StreakData | undefined;
+    const remoteTodos = Array.isArray(metadata.todo_notes) ? (metadata.todo_notes as TodoNote[]) : undefined;
 
     const localGoal = getWeeklyGoal();
     const currentWeek = getCurrentWeekKey();
@@ -211,6 +217,29 @@ export async function syncUserDataWithCloud(currentUser?: User | null): Promise<
       pushNeeded = true;
     }
 
+    // --- 4. MERGE TO-DO NOTES ---
+    const localTodos = getTodoNotes();
+    if (remoteTodos && remoteTodos.length > 0) {
+      const mergedMap = new Map<string, TodoNote>();
+      for (const item of remoteTodos) {
+        if (item?.id) mergedMap.set(item.id, item);
+      }
+      for (const item of localTodos) {
+        if (!item?.id) continue;
+        const existing = mergedMap.get(item.id);
+        if (!existing || (item.updatedAt || '') > (existing.updatedAt || '')) {
+          mergedMap.set(item.id, item);
+          pushNeeded = true;
+        }
+      }
+      const mergedTodos = Array.from(mergedMap.values()).sort((a, b) =>
+        (b.createdAt || '').localeCompare(a.createdAt || '')
+      );
+      saveTodoNotes(mergedTodos, true);
+    } else if (localTodos.length > 0) {
+      pushNeeded = true;
+    }
+
     if (pushNeeded) {
       await pushUserDataToCloud(true);
     } else {
@@ -219,6 +248,7 @@ export async function syncUserDataWithCloud(currentUser?: User | null): Promise<
         goal: getWeeklyGoal(),
         penalty: getActivePenalty(),
         streak: getStreakData(),
+        todos: getTodoNotes(),
       });
     }
 

@@ -1,4 +1,4 @@
-import type { Vocabulary, ParsedVocab, CollocationItem } from './types';
+import type { Vocabulary, ParsedVocab, CollocationItem, TodoNote, TodoPriority, TodoCategory } from './types';
 
 const LOCAL_KEY = 'vocabmaster_local_vocabs';
 const LANG_KEY = 'vocabmaster_lang';
@@ -777,4 +777,104 @@ export function localToVocab(local: ParsedVocab, index: number): Vocabulary {
     dueDate: local.dueDate ?? new Date().toISOString(),
     repetition: local.repetition ?? 0,
   };
+}
+
+// ============================================================================
+// TO-DO NOTES (STUDY & PERSONAL TASK NOTES)
+// ============================================================================
+const TODO_NOTES_KEY = 'vocabmaster_todo_notes';
+
+export function getTodoNotes(): TodoNote[] {
+  try {
+    const raw = localStorage.getItem(TODO_NOTES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is TodoNote =>
+        Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveTodoNotes(notes: TodoNote[], skipSync = false): void {
+  try {
+    localStorage.setItem(TODO_NOTES_KEY, JSON.stringify(notes));
+  } catch {
+    // storage full or unavailable
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('vocabmaster_todos_updated', { detail: { count: notes.filter((n) => !n.completed).length } }));
+  }
+  if (!skipSync && storageSyncCallback) {
+    storageSyncCallback();
+  }
+}
+
+export function createTodoNote(input: {
+  title: string;
+  note?: string;
+  priority?: TodoPriority;
+  category?: TodoCategory;
+  dueDate?: string;
+  pinned?: boolean;
+}): TodoNote[] {
+  const now = new Date().toISOString();
+  const id = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `todo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const newItem: TodoNote = {
+    id,
+    title: input.title.trim(),
+    note: input.note?.trim() || undefined,
+    completed: false,
+    pinned: Boolean(input.pinned),
+    priority: input.priority || 'medium',
+    category: input.category || 'vocab',
+    dueDate: input.dueDate || undefined,
+    createdAt: now,
+    updatedAt: now,
+    completedAt: null,
+  };
+
+  const next = [newItem, ...getTodoNotes()];
+  saveTodoNotes(next);
+  return next;
+}
+
+export function updateTodoNote(
+  id: string,
+  patch: Partial<Omit<TodoNote, 'id' | 'createdAt'>>
+): TodoNote[] {
+  const now = new Date().toISOString();
+  const next = getTodoNotes().map((item) => {
+    if (item.id !== id) return item;
+    const completed = patch.completed !== undefined ? patch.completed : item.completed;
+    return {
+      ...item,
+      ...patch,
+      updatedAt: now,
+      completedAt:
+        patch.completed !== undefined
+          ? (completed ? now : null)
+          : item.completedAt,
+    };
+  });
+  saveTodoNotes(next);
+  return next;
+}
+
+export function deleteTodoNote(id: string): TodoNote[] {
+  const next = getTodoNotes().filter((item) => item.id !== id);
+  saveTodoNotes(next);
+  return next;
+}
+
+export function clearCompletedTodoNotes(): TodoNote[] {
+  const next = getTodoNotes().filter((item) => !item.completed);
+  saveTodoNotes(next);
+  return next;
 }

@@ -45,6 +45,7 @@ export const translations = {
     tabTyping: 'Typing',
     tabSentence: 'Sentence',
     tabCloze: 'Cloze',
+    tabTodos: 'To-Do',
     tabAnalytics: 'Stats',
 
     // Add Vocabulary
@@ -341,6 +342,7 @@ export const translations = {
     tabTyping: 'Gõ từ',
     tabSentence: 'Đặt câu',
     tabCloze: 'Đục lỗ',
+    tabTodos: 'Việc cần làm',
     tabAnalytics: 'Thống kê',
 
     // Add Vocabulary

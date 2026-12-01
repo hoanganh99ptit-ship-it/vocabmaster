@@ -1,0 +1,840 @@
+import { useState, useEffect, useMemo } from 'react';
+import {
+  CheckCircle2,
+  Circle,
+  Plus,
+  Trash2,
+  Pin,
+  Edit3,
+  Check,
+  X,
+  Search,
+  Calendar,
+  Flag,
+  Sparkles,
+  ListTodo,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
+import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
+import { useToast } from '@/components/Toast';
+import {
+  getTodoNotes,
+  createTodoNote,
+  updateTodoNote,
+  deleteTodoNote,
+  clearCompletedTodoNotes,
+} from '@/lib/storage';
+import type { TodoNote, TodoPriority, TodoCategory } from '@/lib/types';
+
+type FilterStatus = 'all' | 'active' | 'completed' | 'pinned';
+
+const PRIORITY_ORDER: Record<TodoPriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+const QUICK_SUGGESTIONS = [
+  {
+    vi: 'Ôn 20 từ vựng SRS hôm nay',
+    en: 'Review 20 SRS flashcards today',
+    category: 'vocab' as TodoCategory,
+    priority: 'high' as TodoPriority,
+  },
+  {
+    vi: 'Làm 10 câu Đục lỗ ngữ cảnh',
+    en: 'Complete 10 Cloze test questions',
+    category: 'grammar' as TodoCategory,
+    priority: 'medium' as TodoPriority,
+  },
+  {
+    vi: 'Luyện đặt 5 câu với từ mới',
+    en: 'Write 5 sentences with new words',
+    category: 'vocab' as TodoCategory,
+    priority: 'medium' as TodoPriority,
+  },
+  {
+    vi: 'Nghe & lặp lại tiếng Anh 15 phút',
+    en: 'Listen & shadow English for 15 mins',
+    category: 'listening' as TodoCategory,
+    priority: 'low' as TodoPriority,
+  },
+];
+
+export function TodoNotes() {
+  const { lang } = useLanguage();
+  const { theme } = useTheme();
+  const { show: showToast } = useToast();
+
+  const [todos, setTodos] = useState<TodoNote[]>(() => getTodoNotes());
+  const [title, setTitle] = useState('');
+  const [note, setNote] = useState('');
+  const [priority, setPriority] = useState<TodoPriority>('medium');
+  const [category, setCategory] = useState<TodoCategory>('vocab');
+  const [dueDate, setDueDate] = useState('');
+  const [showOptions, setShowOptions] = useState(false);
+
+  const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
+  const [filterCategory, setFilterCategory] = useState<TodoCategory | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Inline edit state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editPriority, setEditPriority] = useState<TodoPriority>('medium');
+  const [editCategory, setEditCategory] = useState<TodoCategory>('vocab');
+  const [editDueDate, setEditDueDate] = useState('');
+
+  useEffect(() => {
+    const refresh = () => setTodos(getTodoNotes());
+    window.addEventListener('vocabmaster_sync_completed', refresh);
+    window.addEventListener('vocabmaster_todos_updated', refresh);
+    return () => {
+      window.removeEventListener('vocabmaster_sync_completed', refresh);
+      window.removeEventListener('vocabmaster_todos_updated', refresh);
+    };
+  }, []);
+
+  const todayStr = useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
+
+  const stats = useMemo(() => {
+    const total = todos.length;
+    const completed = todos.filter((t) => t.completed).length;
+    const active = total - completed;
+    const pinned = todos.filter((t) => t.pinned).length;
+    const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+    return { total, completed, active, pinned, percent };
+  }, [todos]);
+
+  const filteredTodos = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return todos
+      .filter((item) => {
+        if (filterStatus === 'active' && item.completed) return false;
+        if (filterStatus === 'completed' && !item.completed) return false;
+        if (filterStatus === 'pinned' && !item.pinned) return false;
+        if (filterCategory !== 'all' && item.category !== filterCategory) return false;
+        if (q) {
+          const matchTitle = item.title.toLowerCase().includes(q);
+          const matchNote = item.note?.toLowerCase().includes(q);
+          if (!matchTitle && !matchNote) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        // Incomplete before completed
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        // Pinned first
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        // Priority order
+        if (PRIORITY_ORDER[a.priority] !== PRIORITY_ORDER[b.priority]) {
+          return PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+        }
+        // Newest first
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      });
+  }, [todos, filterStatus, filterCategory, searchQuery]);
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      showToast(
+        lang === 'vi' ? 'Vui lòng nhập nội dung việc cần làm' : 'Please enter a task title',
+        'error'
+      );
+      return;
+    }
+    const next = createTodoNote({
+      title,
+      note,
+      priority,
+      category,
+      dueDate: dueDate || undefined,
+    });
+    setTodos(next);
+    setTitle('');
+    setNote('');
+    setDueDate('');
+    showToast(
+      lang === 'vi' ? 'Đã thêm việc cần làm!' : 'Task added!',
+      'success'
+    );
+  };
+
+  const handleQuickAdd = (suggestion: (typeof QUICK_SUGGESTIONS)[number]) => {
+    const next = createTodoNote({
+      title: lang === 'vi' ? suggestion.vi : suggestion.en,
+      category: suggestion.category,
+      priority: suggestion.priority,
+    });
+    setTodos(next);
+    showToast(
+      lang === 'vi' ? 'Đã thêm vào danh sách!' : 'Added to your list!',
+      'success'
+    );
+  };
+
+  const handleToggle = (item: TodoNote) => {
+    const next = updateTodoNote(item.id, { completed: !item.completed });
+    setTodos(next);
+  };
+
+  const handlePin = (item: TodoNote) => {
+    const next = updateTodoNote(item.id, { pinned: !item.pinned });
+    setTodos(next);
+  };
+
+  const handleDelete = (id: string) => {
+    const next = deleteTodoNote(id);
+    setTodos(next);
+    if (editingId === id) setEditingId(null);
+    showToast(lang === 'vi' ? 'Đã xóa ghi chú' : 'Note deleted', 'info');
+  };
+
+  const handleClearCompleted = () => {
+    if (stats.completed === 0) return;
+    const next = clearCompletedTodoNotes();
+    setTodos(next);
+    showToast(
+      lang === 'vi'
+        ? `Đã dọn ${stats.completed} việc đã hoàn thành`
+        : `Cleared ${stats.completed} completed tasks`,
+      'success'
+    );
+  };
+
+  const startEdit = (item: TodoNote) => {
+    setEditingId(item.id);
+    setEditTitle(item.title);
+    setEditNote(item.note || '');
+    setEditPriority(item.priority);
+    setEditCategory(item.category);
+    setEditDueDate(item.dueDate || '');
+  };
+
+  const saveEdit = (id: string) => {
+    if (!editTitle.trim()) {
+      showToast(
+        lang === 'vi' ? 'Tiêu đề không được để trống' : 'Title cannot be empty',
+        'error'
+      );
+      return;
+    }
+    const next = updateTodoNote(id, {
+      title: editTitle.trim(),
+      note: editNote.trim() || undefined,
+      priority: editPriority,
+      category: editCategory,
+      dueDate: editDueDate || undefined,
+    });
+    setTodos(next);
+    setEditingId(null);
+    showToast(lang === 'vi' ? 'Đã cập nhật ghi chú' : 'Note updated', 'success');
+  };
+
+  const getCategoryLabel = (cat: TodoCategory) => {
+    const labels: Record<TodoCategory, { vi: string; en: string }> = {
+      vocab: { vi: 'Từ vựng', en: 'Vocab' },
+      grammar: { vi: 'Ngữ pháp', en: 'Grammar' },
+      listening: { vi: 'Nghe', en: 'Listening' },
+      speaking: { vi: 'Nói', en: 'Speaking' },
+      other: { vi: 'Khác', en: 'Other' },
+    };
+    return lang === 'vi' ? labels[cat].vi : labels[cat].en;
+  };
+
+  const getPriorityBadge = (p: TodoPriority) => {
+    if (p === 'high') {
+      return {
+        label: lang === 'vi' ? 'Cao' : 'High',
+        cls:
+          theme === 'cinema'
+            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+            : 'bg-rose-50 text-rose-700 border-rose-200',
+      };
+    }
+    if (p === 'medium') {
+      return {
+        label: lang === 'vi' ? 'Vừa' : 'Medium',
+        cls:
+          theme === 'cinema'
+            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+            : 'bg-amber-50 text-amber-700 border-amber-200',
+      };
+    }
+    return {
+      label: lang === 'vi' ? 'Thấp' : 'Low',
+      cls:
+        theme === 'cinema'
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+          : 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    };
+  };
+
+  // Theme classes
+  const cardCls =
+    theme === 'cinema'
+      ? 'bg-[#16110d] border border-amber-500/25 shadow-lg shadow-black/40'
+      : theme === 'retro'
+      ? 'bg-[#fffdf8] border border-amber-200/90 shadow-xs'
+      : 'bg-white border border-slate-200/90 shadow-xs';
+
+  const inputCls =
+    theme === 'cinema'
+      ? 'bg-[#0e0a07] border border-amber-500/30 text-amber-100 placeholder:text-amber-200/40 focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40'
+      : theme === 'retro'
+      ? 'bg-[#faf4e8] border border-amber-300/80 text-stone-900 placeholder:text-stone-400 focus:border-amber-600 focus:ring-1 focus:ring-amber-500/30'
+      : 'bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-1 focus:ring-sky-500/30';
+
+  const mutedTextCls =
+    theme === 'cinema'
+      ? 'text-amber-200/70'
+      : theme === 'retro'
+      ? 'text-stone-600'
+      : 'text-slate-500';
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
+      {/* Header & Progress Card */}
+      <div className={`rounded-2xl p-5 sm:p-6 ${cardCls}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div
+              className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                theme === 'cinema'
+                  ? 'bg-gradient-to-br from-amber-500 to-yellow-600 text-stone-950 shadow-md'
+                  : theme === 'retro'
+                  ? 'bg-amber-200 text-amber-950 border border-amber-300'
+                  : 'bg-gradient-to-br from-sky-500 to-teal-500 text-white shadow-sm'
+              }`}
+            >
+              <ListTodo className="w-5 h-5" />
+            </div>
+            <div>
+              <h1
+                className={`text-xl sm:text-2xl font-bold tracking-tight ${
+                  theme === 'cinema'
+                    ? 'text-amber-100 font-serif'
+                    : theme === 'retro'
+                    ? 'text-amber-950 font-serif'
+                    : 'text-slate-900'
+                }`}
+              >
+                {lang === 'vi' ? 'Ghi chú việc cần làm' : 'Study To-Do & Notes'}
+              </h1>
+              <p className={`text-xs sm:text-sm mt-0.5 ${mutedTextCls}`}>
+                {lang === 'vi'
+                  ? 'Lên kế hoạch học tiếng Anh và theo dõi các đầu việc quan trọng mỗi ngày'
+                  : 'Plan your English study tasks and keep track of daily priorities'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 self-start sm:self-center">
+            <div className="text-right">
+              <div className="text-xs font-semibold uppercase tracking-wider opacity-75">
+                {lang === 'vi' ? 'Hoàn thành' : 'Completed'}
+              </div>
+              <div
+                className={`text-lg font-black ${
+                  theme === 'cinema'
+                    ? 'text-amber-300'
+                    : theme === 'retro'
+                    ? 'text-amber-900'
+                    : 'text-sky-600'
+                }`}
+              >
+                {stats.completed}/{stats.total} ({stats.percent}%)
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Progress Bar */}
+        <div
+          className={`mt-4 h-2.5 w-full rounded-full overflow-hidden ${
+            theme === 'cinema'
+              ? 'bg-[#261d16]'
+              : theme === 'retro'
+              ? 'bg-amber-100'
+              : 'bg-slate-100'
+          }`}
+        >
+          <div
+            className={`h-full transition-all duration-500 rounded-full ${
+              theme === 'cinema'
+                ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
+                : theme === 'retro'
+                ? 'bg-gradient-to-r from-amber-600 to-amber-500'
+                : 'bg-gradient-to-r from-sky-500 to-teal-500'
+            }`}
+            style={{ width: `${stats.percent}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Add Task Form */}
+      <form onSubmit={handleAdd} className={`rounded-2xl p-4 sm:p-5 space-y-3 ${cardCls}`}>
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={
+              lang === 'vi'
+                ? 'Thêm việc cần làm... (vd: Ôn 15 từ chủ đề Business)'
+                : 'Add a new task... (e.g., Review 15 Business words)'
+            }
+            className={`flex-1 px-4 py-2.5 rounded-xl text-sm outline-none transition-all ${inputCls}`}
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOptions((prev) => !prev)}
+              className={`px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                theme === 'cinema'
+                  ? 'border-amber-500/30 text-amber-200 hover:bg-[#221a14]'
+                  : theme === 'retro'
+                  ? 'border-amber-300 text-amber-900 hover:bg-amber-100/70'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+              title={lang === 'vi' ? 'Tùy chọn chi tiết' : 'More options'}
+            >
+              <span>{lang === 'vi' ? 'Chi tiết' : 'Options'}</span>
+              {showOptions ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="submit"
+              className={`px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                theme === 'cinema'
+                  ? 'bg-gradient-to-r from-amber-500 to-yellow-600 text-stone-950 hover:from-amber-400 hover:to-yellow-500 shadow-sm'
+                  : theme === 'retro'
+                  ? 'bg-amber-700 text-amber-50 hover:bg-amber-800 shadow-xs'
+                  : 'bg-gradient-to-r from-sky-500 to-teal-500 text-white hover:from-sky-600 hover:to-teal-600 shadow-xs'
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+              <span>{lang === 'vi' ? 'Thêm' : 'Add'}</span>
+            </button>
+          </div>
+        </div>
+
+        {showOptions && (
+          <div className="pt-2 space-y-3 animate-fade-in">
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              placeholder={
+                lang === 'vi'
+                  ? 'Ghi chú thêm (tùy chọn)...'
+                  : 'Additional notes (optional)...'
+              }
+              className={`w-full px-3.5 py-2 rounded-xl text-sm outline-none resize-none transition-all ${inputCls}`}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className={`block text-[11px] font-semibold mb-1 ${mutedTextCls}`}>
+                  {lang === 'vi' ? 'Mức ưu tiên' : 'Priority'}
+                </label>
+                <select
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as TodoPriority)}
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-medium outline-none ${inputCls}`}
+                >
+                  <option value="high">{lang === 'vi' ? '🔴 Cao' : '🔴 High'}</option>
+                  <option value="medium">{lang === 'vi' ? '🟡 Trung bình' : '🟡 Medium'}</option>
+                  <option value="low">{lang === 'vi' ? '🟢 Thấp' : '🟢 Low'}</option>
+                </select>
+              </div>
+              <div>
+                <label className={`block text-[11px] font-semibold mb-1 ${mutedTextCls}`}>
+                  {lang === 'vi' ? 'Nhóm kỹ năng' : 'Category'}
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as TodoCategory)}
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-medium outline-none ${inputCls}`}
+                >
+                  <option value="vocab">{getCategoryLabel('vocab')}</option>
+                  <option value="grammar">{getCategoryLabel('grammar')}</option>
+                  <option value="listening">{getCategoryLabel('listening')}</option>
+                  <option value="speaking">{getCategoryLabel('speaking')}</option>
+                  <option value="other">{getCategoryLabel('other')}</option>
+                </select>
+              </div>
+              <div>
+                <label className={`block text-[11px] font-semibold mb-1 ${mutedTextCls}`}>
+                  {lang === 'vi' ? 'Hạn hoàn thành' : 'Due Date'}
+                </label>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-medium outline-none ${inputCls}`}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Quick suggestions */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <span className={`text-[11px] font-semibold flex items-center gap-1 mr-1 ${mutedTextCls}`}>
+            <Sparkles className="w-3 h-3" />
+            {lang === 'vi' ? 'Gợi ý nhanh:' : 'Quick add:'}
+          </span>
+          {QUICK_SUGGESTIONS.map((s, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => handleQuickAdd(s)}
+              className={`text-[11px] px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                theme === 'cinema'
+                  ? 'bg-[#201812] border-amber-500/25 text-amber-200/90 hover:border-amber-400 hover:text-amber-100'
+                  : theme === 'retro'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200'
+              }`}
+            >
+              + {lang === 'vi' ? s.vi : s.en}
+            </button>
+          ))}
+        </div>
+      </form>
+
+      {/* Filters & Search */}
+      <div className={`rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 ${cardCls}`}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { key: 'all', vi: `Tất cả (${stats.total})`, en: `All (${stats.total})` },
+              { key: 'active', vi: `Chưa xong (${stats.active})`, en: `Active (${stats.active})` },
+              { key: 'completed', vi: `Đã xong (${stats.completed})`, en: `Done (${stats.completed})` },
+              { key: 'pinned', vi: `Đã ghim (${stats.pinned})`, en: `Pinned (${stats.pinned})` },
+            ] as const
+          ).map((tab) => {
+            const active = filterStatus === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterStatus(tab.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  active
+                    ? theme === 'cinema'
+                      ? 'bg-amber-500 text-stone-950'
+                      : theme === 'retro'
+                      ? 'bg-amber-200 text-amber-950 border border-amber-300'
+                      : 'bg-sky-500 text-white'
+                    : theme === 'cinema'
+                    ? 'text-amber-200/75 hover:bg-[#221a14]'
+                    : theme === 'retro'
+                    ? 'text-stone-700 hover:bg-amber-100/60'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {lang === 'vi' ? tab.vi : tab.en}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:flex-initial">
+            <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${mutedTextCls}`} />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={lang === 'vi' ? 'Tìm ghi chú...' : 'Search tasks...'}
+              className={`pl-8 pr-3 py-1.5 rounded-xl text-xs outline-none w-full sm:w-44 ${inputCls}`}
+            />
+          </div>
+
+          <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value as TodoCategory | 'all')}
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-medium outline-none ${inputCls}`}
+          >
+            <option value="all">{lang === 'vi' ? 'Mọi nhóm' : 'All categories'}</option>
+            <option value="vocab">{getCategoryLabel('vocab')}</option>
+            <option value="grammar">{getCategoryLabel('grammar')}</option>
+            <option value="listening">{getCategoryLabel('listening')}</option>
+            <option value="speaking">{getCategoryLabel('speaking')}</option>
+            <option value="other">{getCategoryLabel('other')}</option>
+          </select>
+
+          {stats.completed > 0 && (
+            <button
+              type="button"
+              onClick={handleClearCompleted}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold text-rose-500 hover:bg-rose-500/10 border border-rose-500/25 transition-colors cursor-pointer"
+            >
+              {lang === 'vi' ? 'Dọn việc đã xong' : 'Clear done'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Task List */}
+      <div className="space-y-2.5">
+        {filteredTodos.length === 0 ? (
+          <div className={`rounded-2xl p-10 text-center ${cardCls}`}>
+            <ListTodo className={`w-10 h-10 mx-auto mb-3 opacity-40 ${mutedTextCls}`} />
+            <p className="text-sm font-semibold">
+              {todos.length === 0
+                ? lang === 'vi'
+                  ? 'Chưa có ghi chú việc cần làm nào'
+                  : 'No tasks yet'
+                : lang === 'vi'
+                ? 'Không tìm thấy việc phù hợp với bộ lọc'
+                : 'No tasks match your current filters'}
+            </p>
+            <p className={`text-xs mt-1 ${mutedTextCls}`}>
+              {lang === 'vi'
+                ? 'Hãy thêm một đầu việc ở phía trên hoặc chọn từ gợi ý nhanh.'
+                : 'Add a task above or pick one from the quick suggestions.'}
+            </p>
+          </div>
+        ) : (
+          filteredTodos.map((item) => {
+            const pBadge = getPriorityBadge(item.priority);
+            const isOverdue = Boolean(item.dueDate && !item.completed && item.dueDate < todayStr);
+            const isEditing = editingId === item.id;
+
+            return (
+              <div
+                key={item.id}
+                className={`rounded-2xl p-4 transition-all ${cardCls} ${
+                  item.completed ? 'opacity-65' : ''
+                } ${
+                  item.pinned && !item.completed
+                    ? theme === 'cinema'
+                      ? 'ring-1 ring-amber-400/50'
+                      : theme === 'retro'
+                      ? 'ring-1 ring-amber-400'
+                      : 'ring-1 ring-sky-300'
+                    : ''
+                }`}
+              >
+                {isEditing ? (
+                  <div className="space-y-2.5">
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className={`w-full px-3 py-2 rounded-xl text-sm font-medium outline-none ${inputCls}`}
+                    />
+                    <textarea
+                      value={editNote}
+                      onChange={(e) => setEditNote(e.target.value)}
+                      rows={2}
+                      placeholder={lang === 'vi' ? 'Ghi chú...' : 'Note...'}
+                      className={`w-full px-3 py-2 rounded-xl text-xs outline-none resize-none ${inputCls}`}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select
+                        value={editPriority}
+                        onChange={(e) => setEditPriority(e.target.value as TodoPriority)}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
+                      >
+                        <option value="high">{lang === 'vi' ? '🔴 Cao' : '🔴 High'}</option>
+                        <option value="medium">{lang === 'vi' ? '🟡 Trung bình' : '🟡 Medium'}</option>
+                        <option value="low">{lang === 'vi' ? '🟢 Thấp' : '🟢 Low'}</option>
+                      </select>
+                      <select
+                        value={editCategory}
+                        onChange={(e) => setEditCategory(e.target.value as TodoCategory)}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
+                      >
+                        <option value="vocab">{getCategoryLabel('vocab')}</option>
+                        <option value="grammar">{getCategoryLabel('grammar')}</option>
+                        <option value="listening">{getCategoryLabel('listening')}</option>
+                        <option value="speaking">{getCategoryLabel('speaking')}</option>
+                        <option value="other">{getCategoryLabel('other')}</option>
+                      </select>
+                      <input
+                        type="date"
+                        value={editDueDate}
+                        onChange={(e) => setEditDueDate(e.target.value)}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                          theme === 'cinema'
+                            ? 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>{lang === 'vi' ? 'Hủy' : 'Cancel'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveEdit(item.id)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{lang === 'vi' ? 'Lưu' : 'Save'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggle(item)}
+                      className="mt-0.5 shrink-0 cursor-pointer transition-transform active:scale-90"
+                      title={
+                        item.completed
+                          ? lang === 'vi'
+                            ? 'Đánh dấu chưa xong'
+                            : 'Mark as active'
+                          : lang === 'vi'
+                          ? 'Đánh dấu hoàn thành'
+                          : 'Mark as completed'
+                      }
+                    >
+                      {item.completed ? (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                      ) : (
+                        <Circle
+                          className={`w-5 h-5 ${
+                            theme === 'cinema'
+                              ? 'text-amber-400/70 hover:text-amber-300'
+                              : theme === 'retro'
+                              ? 'text-amber-700/60 hover:text-amber-800'
+                              : 'text-slate-400 hover:text-sky-500'
+                          }`}
+                        />
+                      )}
+                    </button>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-sm font-semibold break-words ${
+                            item.completed ? 'line-through opacity-70' : ''
+                          }`}
+                        >
+                          {item.title}
+                        </span>
+                        {item.pinned && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                              theme === 'cinema'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            📌 {lang === 'vi' ? 'Ghim' : 'Pinned'}
+                          </span>
+                        )}
+                      </div>
+
+                      {item.note && (
+                        <p className={`text-xs mt-1 whitespace-pre-wrap break-words ${mutedTextCls}`}>
+                          {item.note}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border ${pBadge.cls}`}
+                        >
+                          <Flag className="w-2.5 h-2.5" />
+                          {pBadge.label}
+                        </span>
+
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${
+                            theme === 'cinema'
+                              ? 'bg-[#211912] border-amber-500/20 text-amber-200/80'
+                              : theme === 'retro'
+                              ? 'bg-amber-50 border-amber-200 text-amber-900'
+                              : 'bg-slate-100 border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {getCategoryLabel(item.category)}
+                        </span>
+
+                        {item.dueDate && (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${
+                              isOverdue
+                                ? 'bg-rose-500/15 border-rose-500/40 text-rose-500'
+                                : theme === 'cinema'
+                                ? 'bg-[#211912] border-amber-500/20 text-amber-200/80'
+                                : 'bg-slate-100 border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            <Calendar className="w-2.5 h-2.5" />
+                            {item.dueDate}
+                            {isOverdue && (lang === 'vi' ? ' (Quá hạn)' : ' (Overdue)')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handlePin(item)}
+                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                          item.pinned
+                            ? 'text-amber-500 bg-amber-500/10'
+                            : `${mutedTextCls} hover:bg-slate-500/10`
+                        }`}
+                        title={
+                          item.pinned
+                            ? lang === 'vi'
+                              ? 'Bỏ ghim'
+                              : 'Unpin'
+                            : lang === 'vi'
+                            ? 'Ghim lên đầu'
+                            : 'Pin to top'
+                        }
+                      >
+                        <Pin className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEdit(item)}
+                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${mutedTextCls} hover:bg-slate-500/10`}
+                        title={lang === 'vi' ? 'Chỉnh sửa' : 'Edit'}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        className="p-1.5 rounded-lg text-rose-500/80 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        title={lang === 'vi' ? 'Xóa' : 'Delete'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
