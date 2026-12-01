@@ -15,10 +15,13 @@ import {
   ListTodo,
   ChevronDown,
   ChevronUp,
+  CalendarDays,
+  List,
 } from 'lucide-react';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/components/Toast';
+import { DatePicker } from '@/components/DatePicker';
 import {
   getTodoNotes,
   createTodoNote,
@@ -79,6 +82,7 @@ export function TodoNotes() {
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
   const [filterCategory, setFilterCategory] = useState<TodoCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [groupByDate, setGroupByDate] = useState(true);
 
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -100,6 +104,15 @@ export function TodoNotes() {
 
   const todayStr = useMemo(() => {
     const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
+
+  const tomorrowStr = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
@@ -131,18 +144,86 @@ export function TodoNotes() {
         return true;
       })
       .sort((a, b) => {
-        // Incomplete before completed
         if (a.completed !== b.completed) return a.completed ? 1 : -1;
-        // Pinned first
         if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-        // Priority order
         if (PRIORITY_ORDER[a.priority] !== PRIORITY_ORDER[b.priority]) {
           return PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
         }
-        // Newest first
         return (b.createdAt || '').localeCompare(a.createdAt || '');
       });
   }, [todos, filterStatus, filterCategory, searchQuery]);
+
+  const groupedByDay = useMemo(() => {
+    const overdueItems: TodoNote[] = [];
+    const byDateMap = new Map<string, TodoNote[]>();
+    const noDateItems: TodoNote[] = [];
+
+    for (const item of filteredTodos) {
+      if (!item.dueDate) {
+        noDateItems.push(item);
+      } else if (!item.completed && item.dueDate < todayStr) {
+        overdueItems.push(item);
+      } else {
+        const list = byDateMap.get(item.dueDate) || [];
+        list.push(item);
+        byDateMap.set(item.dueDate, list);
+      }
+    }
+
+    const formatDateHeading = (ymd: string) => {
+      const [y, m, d] = ymd.split('-').map(Number);
+      const dateObj = new Date(y, m - 1, d);
+      const ddmmyyyy = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+      if (ymd === todayStr) {
+        return lang === 'vi' ? `Hôm nay — ${ddmmyyyy}` : `Today — ${ddmmyyyy}`;
+      }
+      if (ymd === tomorrowStr) {
+        return lang === 'vi' ? `Ngày mai — ${ddmmyyyy}` : `Tomorrow — ${ddmmyyyy}`;
+      }
+      const weekday = dateObj.toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US', {
+        weekday: 'long',
+      });
+      const capitalized = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+      return `${capitalized}, ${ddmmyyyy}`;
+    };
+
+    const groups: Array<{
+      key: string;
+      label: string;
+      isOverdue?: boolean;
+      isToday?: boolean;
+      items: TodoNote[];
+    }> = [];
+
+    if (overdueItems.length > 0) {
+      groups.push({
+        key: 'overdue',
+        label: lang === 'vi' ? 'Quá hạn' : 'Overdue',
+        isOverdue: true,
+        items: overdueItems,
+      });
+    }
+
+    const sortedDates = Array.from(byDateMap.keys()).sort((a, b) => a.localeCompare(b));
+    for (const dateKey of sortedDates) {
+      groups.push({
+        key: dateKey,
+        label: formatDateHeading(dateKey),
+        isToday: dateKey === todayStr,
+        items: byDateMap.get(dateKey) || [],
+      });
+    }
+
+    if (noDateItems.length > 0) {
+      groups.push({
+        key: 'no-date',
+        label: lang === 'vi' ? 'Chưa đặt ngày' : 'No due date',
+        items: noDateItems,
+      });
+    }
+
+    return groups;
+  }, [filteredTodos, todayStr, tomorrowStr, lang]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,10 +256,11 @@ export function TodoNotes() {
       title: lang === 'vi' ? suggestion.vi : suggestion.en,
       category: suggestion.category,
       priority: suggestion.priority,
+      dueDate: todayStr,
     });
     setTodos(next);
     showToast(
-      lang === 'vi' ? 'Đã thêm vào danh sách!' : 'Added to your list!',
+      lang === 'vi' ? 'Đã thêm vào danh sách hôm nay!' : 'Added to today’s list!',
       'success'
     );
   };
@@ -280,7 +362,6 @@ export function TodoNotes() {
     };
   };
 
-  // Theme classes
   const cardCls =
     theme === 'cinema'
       ? 'bg-[#16110d] border border-amber-500/25 shadow-lg shadow-black/40'
@@ -301,6 +382,236 @@ export function TodoNotes() {
       : theme === 'retro'
       ? 'text-stone-600'
       : 'text-slate-500';
+
+  const renderTodoCard = (item: TodoNote) => {
+    const pBadge = getPriorityBadge(item.priority);
+    const isOverdue = Boolean(item.dueDate && !item.completed && item.dueDate < todayStr);
+    const isEditing = editingId === item.id;
+    const formattedDate = item.dueDate
+      ? item.dueDate.split('-').reverse().join('/')
+      : '';
+
+    return (
+      <div
+        key={item.id}
+        className={`rounded-2xl p-4 transition-all ${cardCls} ${
+          item.completed ? 'opacity-65' : ''
+        } ${
+          item.pinned && !item.completed
+            ? theme === 'cinema'
+              ? 'ring-1 ring-amber-400/50'
+              : theme === 'retro'
+              ? 'ring-1 ring-amber-400'
+              : 'ring-1 ring-sky-300'
+            : ''
+        }`}
+      >
+        {isEditing ? (
+          <div className="space-y-2.5">
+            <input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              className={`w-full px-3 py-2 rounded-xl text-sm font-medium outline-none ${inputCls}`}
+            />
+            <textarea
+              value={editNote}
+              onChange={(e) => setEditNote(e.target.value)}
+              rows={2}
+              placeholder={lang === 'vi' ? 'Ghi chú...' : 'Note...'}
+              className={`w-full px-3 py-2 rounded-xl text-xs outline-none resize-none ${inputCls}`}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <select
+                value={editPriority}
+                onChange={(e) => setEditPriority(e.target.value as TodoPriority)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
+              >
+                <option value="high">{lang === 'vi' ? '🔴 Cao' : '🔴 High'}</option>
+                <option value="medium">{lang === 'vi' ? '🟡 Trung bình' : '🟡 Medium'}</option>
+                <option value="low">{lang === 'vi' ? '🟢 Thấp' : '🟢 Low'}</option>
+              </select>
+              <select
+                value={editCategory}
+                onChange={(e) => setEditCategory(e.target.value as TodoCategory)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
+              >
+                <option value="vocab">{getCategoryLabel('vocab')}</option>
+                <option value="grammar">{getCategoryLabel('grammar')}</option>
+                <option value="listening">{getCategoryLabel('listening')}</option>
+                <option value="speaking">{getCategoryLabel('speaking')}</option>
+                <option value="other">{getCategoryLabel('other')}</option>
+              </select>
+              <DatePicker
+                value={editDueDate}
+                onChange={setEditDueDate}
+                placeholder={lang === 'vi' ? 'Chọn ngày' : 'Select date'}
+                compact
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingId(null)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                  theme === 'cinema'
+                    ? 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'Hủy' : 'Cancel'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => saveEdit(item.id)}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'Lưu' : 'Save'}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-start gap-3">
+            <button
+              type="button"
+              onClick={() => handleToggle(item)}
+              className="mt-0.5 shrink-0 cursor-pointer transition-transform active:scale-90"
+              title={
+                item.completed
+                  ? lang === 'vi'
+                    ? 'Đánh dấu chưa xong'
+                    : 'Mark as active'
+                  : lang === 'vi'
+                  ? 'Đánh dấu hoàn thành'
+                  : 'Mark as completed'
+              }
+            >
+              {item.completed ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+              ) : (
+                <Circle
+                  className={`w-5 h-5 ${
+                    theme === 'cinema'
+                      ? 'text-amber-400/70 hover:text-amber-300'
+                      : theme === 'retro'
+                      ? 'text-amber-700/60 hover:text-amber-800'
+                      : 'text-slate-400 hover:text-sky-500'
+                  }`}
+                />
+              )}
+            </button>
+
+            <div className="flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`text-sm font-semibold break-words ${
+                    item.completed ? 'line-through opacity-70' : ''
+                  }`}
+                >
+                  {item.title}
+                </span>
+                {item.pinned && (
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                      theme === 'cinema'
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    📌 {lang === 'vi' ? 'Ghim' : 'Pinned'}
+                  </span>
+                )}
+              </div>
+
+              {item.note && (
+                <p className={`text-xs mt-1 whitespace-pre-wrap break-words ${mutedTextCls}`}>
+                  {item.note}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                <span
+                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border ${pBadge.cls}`}
+                >
+                  <Flag className="w-2.5 h-2.5" />
+                  {pBadge.label}
+                </span>
+
+                <span
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${
+                    theme === 'cinema'
+                      ? 'bg-[#211912] border-amber-500/20 text-amber-200/80'
+                      : theme === 'retro'
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-slate-100 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {getCategoryLabel(item.category)}
+                </span>
+
+                {item.dueDate && (
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${
+                      isOverdue
+                        ? 'bg-rose-500/15 border-rose-500/40 text-rose-500'
+                        : theme === 'cinema'
+                        ? 'bg-[#211912] border-amber-500/20 text-amber-200/80'
+                        : 'bg-slate-100 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Calendar className="w-2.5 h-2.5" />
+                    {formattedDate}
+                    {isOverdue && (lang === 'vi' ? ' (Quá hạn)' : ' (Overdue)')}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => handlePin(item)}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  item.pinned
+                    ? 'text-amber-500 bg-amber-500/10'
+                    : `${mutedTextCls} hover:bg-slate-500/10`
+                }`}
+                title={
+                  item.pinned
+                    ? lang === 'vi'
+                      ? 'Bỏ ghim'
+                      : 'Unpin'
+                    : lang === 'vi'
+                    ? 'Ghim lên đầu'
+                    : 'Pin to top'
+                }
+              >
+                <Pin className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => startEdit(item)}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${mutedTextCls} hover:bg-slate-500/10`}
+                title={lang === 'vi' ? 'Chỉnh sửa' : 'Edit'}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDelete(item.id)}
+                className="p-1.5 rounded-lg text-rose-500/80 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                title={lang === 'vi' ? 'Xóa' : 'Delete'}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
@@ -476,11 +787,10 @@ export function TodoNotes() {
                 <label className={`block text-[11px] font-semibold mb-1 ${mutedTextCls}`}>
                   {lang === 'vi' ? 'Hạn hoàn thành' : 'Due Date'}
                 </label>
-                <input
-                  type="date"
+                <DatePicker
                   value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-xl text-xs font-medium outline-none ${inputCls}`}
+                  onChange={setDueDate}
+                  placeholder={lang === 'vi' ? 'Chọn ngày / tháng / năm' : 'Select date'}
                 />
               </div>
             </div>
@@ -574,6 +884,34 @@ export function TodoNotes() {
             <option value="other">{getCategoryLabel('other')}</option>
           </select>
 
+          <button
+            type="button"
+            onClick={() => setGroupByDate((prev) => !prev)}
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              groupByDate
+                ? theme === 'cinema'
+                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                  : theme === 'retro'
+                  ? 'bg-amber-200/80 border-amber-300 text-amber-950'
+                  : 'bg-sky-50 border-sky-200 text-sky-700'
+                : theme === 'cinema'
+                ? 'border-amber-500/25 text-amber-200/70 hover:bg-[#221a14]'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+            }`}
+            title={
+              groupByDate
+                ? lang === 'vi'
+                  ? 'Đang chia theo ngày (bấm để xem danh sách phẳng)'
+                  : 'Grouped by day (click for flat list)'
+                : lang === 'vi'
+                ? 'Đang xem danh sách phẳng (bấm để chia theo ngày)'
+                : 'Flat list (click to group by day)'
+            }
+          >
+            {groupByDate ? <CalendarDays className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}
+            <span>{groupByDate ? (lang === 'vi' ? 'Theo ngày' : 'By Day') : (lang === 'vi' ? 'Danh sách' : 'List')}</span>
+          </button>
+
           {stats.completed > 0 && (
             <button
               type="button"
@@ -606,233 +944,66 @@ export function TodoNotes() {
                 : 'Add a task above or pick one from the quick suggestions.'}
             </p>
           </div>
-        ) : (
-          filteredTodos.map((item) => {
-            const pBadge = getPriorityBadge(item.priority);
-            const isOverdue = Boolean(item.dueDate && !item.completed && item.dueDate < todayStr);
-            const isEditing = editingId === item.id;
-
-            return (
-              <div
-                key={item.id}
-                className={`rounded-2xl p-4 transition-all ${cardCls} ${
-                  item.completed ? 'opacity-65' : ''
-                } ${
-                  item.pinned && !item.completed
-                    ? theme === 'cinema'
-                      ? 'ring-1 ring-amber-400/50'
-                      : theme === 'retro'
-                      ? 'ring-1 ring-amber-400'
-                      : 'ring-1 ring-sky-300'
-                    : ''
-                }`}
-              >
-                {isEditing ? (
-                  <div className="space-y-2.5">
-                    <input
-                      type="text"
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-xl text-sm font-medium outline-none ${inputCls}`}
-                    />
-                    <textarea
-                      value={editNote}
-                      onChange={(e) => setEditNote(e.target.value)}
-                      rows={2}
-                      placeholder={lang === 'vi' ? 'Ghi chú...' : 'Note...'}
-                      className={`w-full px-3 py-2 rounded-xl text-xs outline-none resize-none ${inputCls}`}
-                    />
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <select
-                        value={editPriority}
-                        onChange={(e) => setEditPriority(e.target.value as TodoPriority)}
-                        className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
-                      >
-                        <option value="high">{lang === 'vi' ? '🔴 Cao' : '🔴 High'}</option>
-                        <option value="medium">{lang === 'vi' ? '🟡 Trung bình' : '🟡 Medium'}</option>
-                        <option value="low">{lang === 'vi' ? '🟢 Thấp' : '🟢 Low'}</option>
-                      </select>
-                      <select
-                        value={editCategory}
-                        onChange={(e) => setEditCategory(e.target.value as TodoCategory)}
-                        className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
-                      >
-                        <option value="vocab">{getCategoryLabel('vocab')}</option>
-                        <option value="grammar">{getCategoryLabel('grammar')}</option>
-                        <option value="listening">{getCategoryLabel('listening')}</option>
-                        <option value="speaking">{getCategoryLabel('speaking')}</option>
-                        <option value="other">{getCategoryLabel('other')}</option>
-                      </select>
-                      <input
-                        type="date"
-                        value={editDueDate}
-                        onChange={(e) => setEditDueDate(e.target.value)}
-                        className={`px-2.5 py-1.5 rounded-xl text-xs outline-none ${inputCls}`}
+        ) : groupByDate ? (
+          <div className="space-y-5">
+            {groupedByDay.map((group) => {
+              const doneInGroup = group.items.filter((i) => i.completed).length;
+              return (
+                <section key={group.key} className="space-y-2.5">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      <CalendarDays
+                        className={`w-4 h-4 ${
+                          group.isOverdue
+                            ? 'text-rose-500'
+                            : group.isToday
+                            ? theme === 'cinema'
+                              ? 'text-amber-400'
+                              : theme === 'retro'
+                              ? 'text-amber-700'
+                              : 'text-sky-500'
+                            : mutedTextCls
+                        }`}
                       />
-                    </div>
-                    <div className="flex justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer ${
-                          theme === 'cinema'
-                            ? 'bg-stone-800 text-stone-300 hover:bg-stone-700'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      <h2
+                        className={`text-xs sm:text-sm font-bold tracking-wide uppercase ${
+                          group.isOverdue
+                            ? 'text-rose-500'
+                            : group.isToday
+                            ? theme === 'cinema'
+                              ? 'text-amber-300'
+                              : theme === 'retro'
+                              ? 'text-amber-900'
+                              : 'text-sky-700'
+                            : mutedTextCls
                         }`}
                       >
-                        <X className="w-3.5 h-3.5" />
-                        <span>{lang === 'vi' ? 'Hủy' : 'Cancel'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => saveEdit(item.id)}
-                        className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>{lang === 'vi' ? 'Lưu' : 'Save'}</span>
-                      </button>
+                        {group.label}
+                      </h2>
                     </div>
-                  </div>
-                ) : (
-                  <div className="flex items-start gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleToggle(item)}
-                      className="mt-0.5 shrink-0 cursor-pointer transition-transform active:scale-90"
-                      title={
-                        item.completed
-                          ? lang === 'vi'
-                            ? 'Đánh dấu chưa xong'
-                            : 'Mark as active'
-                          : lang === 'vi'
-                          ? 'Đánh dấu hoàn thành'
-                          : 'Mark as completed'
-                      }
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                        group.isOverdue
+                          ? 'bg-rose-500/15 text-rose-400'
+                          : theme === 'cinema'
+                          ? 'bg-[#221a14] text-amber-300/80'
+                          : theme === 'retro'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
                     >
-                      {item.completed ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                      ) : (
-                        <Circle
-                          className={`w-5 h-5 ${
-                            theme === 'cinema'
-                              ? 'text-amber-400/70 hover:text-amber-300'
-                              : theme === 'retro'
-                              ? 'text-amber-700/60 hover:text-amber-800'
-                              : 'text-slate-400 hover:text-sky-500'
-                          }`}
-                        />
-                      )}
-                    </button>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`text-sm font-semibold break-words ${
-                            item.completed ? 'line-through opacity-70' : ''
-                          }`}
-                        >
-                          {item.title}
-                        </span>
-                        {item.pinned && (
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                              theme === 'cinema'
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            📌 {lang === 'vi' ? 'Ghim' : 'Pinned'}
-                          </span>
-                        )}
-                      </div>
-
-                      {item.note && (
-                        <p className={`text-xs mt-1 whitespace-pre-wrap break-words ${mutedTextCls}`}>
-                          {item.note}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border ${pBadge.cls}`}
-                        >
-                          <Flag className="w-2.5 h-2.5" />
-                          {pBadge.label}
-                        </span>
-
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${
-                            theme === 'cinema'
-                              ? 'bg-[#211912] border-amber-500/20 text-amber-200/80'
-                              : theme === 'retro'
-                              ? 'bg-amber-50 border-amber-200 text-amber-900'
-                              : 'bg-slate-100 border-slate-200 text-slate-600'
-                          }`}
-                        >
-                          {getCategoryLabel(item.category)}
-                        </span>
-
-                        {item.dueDate && (
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${
-                              isOverdue
-                                ? 'bg-rose-500/15 border-rose-500/40 text-rose-500'
-                                : theme === 'cinema'
-                                ? 'bg-[#211912] border-amber-500/20 text-amber-200/80'
-                                : 'bg-slate-100 border-slate-200 text-slate-600'
-                            }`}
-                          >
-                            <Calendar className="w-2.5 h-2.5" />
-                            {item.dueDate}
-                            {isOverdue && (lang === 'vi' ? ' (Quá hạn)' : ' (Overdue)')}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handlePin(item)}
-                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                          item.pinned
-                            ? 'text-amber-500 bg-amber-500/10'
-                            : `${mutedTextCls} hover:bg-slate-500/10`
-                        }`}
-                        title={
-                          item.pinned
-                            ? lang === 'vi'
-                              ? 'Bỏ ghim'
-                              : 'Unpin'
-                            : lang === 'vi'
-                            ? 'Ghim lên đầu'
-                            : 'Pin to top'
-                        }
-                      >
-                        <Pin className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => startEdit(item)}
-                        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${mutedTextCls} hover:bg-slate-500/10`}
-                        title={lang === 'vi' ? 'Chỉnh sửa' : 'Edit'}
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.id)}
-                        className="p-1.5 rounded-lg text-rose-500/80 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                        title={lang === 'vi' ? 'Xóa' : 'Delete'}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                      {doneInGroup}/{group.items.length}
+                    </span>
                   </div>
-                )}
-              </div>
-            );
-          })
+                  <div className="space-y-2.5">
+                    {group.items.map((item) => renderTodoCard(item))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          filteredTodos.map((item) => renderTodoCard(item))
         )}
       </div>
     </div>
