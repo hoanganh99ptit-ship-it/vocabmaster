@@ -29,6 +29,11 @@ import {
   deleteTodoNote,
   clearCompletedTodoNotes,
 } from '@/lib/storage';
+import {
+  isTodoWidgetPinned,
+  setTodoWidgetPinned,
+  TODO_WIDGET_EVENT,
+} from '@/components/FloatingTodoWidget';
 import type { TodoNote, TodoPriority, TodoCategory } from '@/lib/types';
 
 type FilterStatus = 'all' | 'active' | 'completed' | 'pinned';
@@ -83,6 +88,7 @@ export function TodoNotes() {
   const [filterCategory, setFilterCategory] = useState<TodoCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [groupByDate, setGroupByDate] = useState(true);
+  const [widgetPinned, setWidgetPinned] = useState<boolean>(() => isTodoWidgetPinned());
 
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -94,11 +100,17 @@ export function TodoNotes() {
 
   useEffect(() => {
     const refresh = () => setTodos(getTodoNotes());
+    const handleWidgetToggle = (e: Event) => {
+      const ce = e as CustomEvent<{ pinned?: boolean }>;
+      setWidgetPinned(ce.detail?.pinned ?? isTodoWidgetPinned());
+    };
     window.addEventListener('vocabmaster_sync_completed', refresh);
     window.addEventListener('vocabmaster_todos_updated', refresh);
+    window.addEventListener(TODO_WIDGET_EVENT, handleWidgetToggle);
     return () => {
       window.removeEventListener('vocabmaster_sync_completed', refresh);
       window.removeEventListener('vocabmaster_todos_updated', refresh);
+      window.removeEventListener(TODO_WIDGET_EVENT, handleWidgetToggle);
     };
   }, []);
 
@@ -651,6 +663,54 @@ export function TodoNotes() {
           </div>
 
           <div className="flex items-center gap-3 self-start sm:self-center">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !widgetPinned;
+                setTodoWidgetPinned(next);
+                setWidgetPinned(next);
+                showToast(
+                  next
+                    ? lang === 'vi'
+                      ? 'Đã ghim danh sách việc cần làm lên màn hình'
+                      : 'Pinned to-do list to screen'
+                    : lang === 'vi'
+                    ? 'Đã bỏ ghim danh sách khỏi màn hình'
+                    : 'Unpinned to-do list from screen',
+                  'info'
+                );
+              }}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                widgetPinned
+                  ? theme === 'cinema'
+                    ? 'bg-amber-500 text-stone-950 border-amber-400 shadow-sm'
+                    : theme === 'retro'
+                    ? 'bg-amber-200 text-amber-950 border-amber-400 shadow-2xs'
+                    : 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                  : theme === 'cinema'
+                  ? 'bg-[#211912] text-amber-200 border-amber-500/35 hover:border-amber-400'
+                  : theme === 'retro'
+                  ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200/80'
+              }`}
+              title={
+                lang === 'vi'
+                  ? 'Ghim cửa sổ nhỏ việc cần làm ở góc phải khi đổi tab'
+                  : 'Pin a floating to-do widget on screen across tabs'
+              }
+            >
+              <Pin className="w-3.5 h-3.5" />
+              <span>
+                {widgetPinned
+                  ? lang === 'vi'
+                    ? 'Đang ghim màn hình'
+                    : 'Pinned on screen'
+                  : lang === 'vi'
+                  ? 'Ghim lên màn hình'
+                  : 'Pin to screen'}
+              </span>
+            </button>
+
             <div className="text-right">
               <div className="text-xs font-semibold uppercase tracking-wider opacity-75">
                 {lang === 'vi' ? 'Hoàn thành' : 'Completed'}

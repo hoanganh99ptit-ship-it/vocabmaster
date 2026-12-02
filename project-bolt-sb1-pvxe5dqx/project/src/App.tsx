@@ -16,6 +16,7 @@ import { Analytics } from '@/pages/Analytics';
 import { PenaltyLockModal } from '@/components/PenaltyLockModal';
 import { WeeklyGoalSetupModal } from '@/components/WeeklyGoalSetupModal';
 import { WeeklyCelebrationModal } from '@/components/WeeklyCelebrationModal';
+import { FloatingTodoWidget } from '@/components/FloatingTodoWidget';
 import { getActivePenalty, getWeeklyGoal, type ActivePenalty, type WeeklyGoal } from '@/lib/storage';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -208,6 +209,8 @@ function AppContent() {
           }}
         />
       )}
+
+      <FloatingTodoWidget onOpenTodos={() => handleTabChange('todos')} />
 
       <footer className="border-t border-slate-200 py-6 text-center text-sm text-slate-400">
         {t('appName')} — {t('tagline')}
