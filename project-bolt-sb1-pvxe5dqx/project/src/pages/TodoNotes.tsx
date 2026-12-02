@@ -32,6 +32,7 @@ import {
 import {
   isTodoWidgetPinned,
   setTodoWidgetPinned,
+  triggerOpenTodoPip,
   TODO_WIDGET_EVENT,
 } from '@/components/FloatingTodoWidget';
 import type { TodoNote, TodoPriority, TodoCategory } from '@/lib/types';
@@ -669,6 +670,9 @@ export function TodoNotes() {
                 const next = !widgetPinned;
                 setTodoWidgetPinned(next);
                 setWidgetPinned(next);
+                if (next) {
+                  triggerOpenTodoPip();
+                }
                 showToast(
                   next
                     ? lang === 'vi'
