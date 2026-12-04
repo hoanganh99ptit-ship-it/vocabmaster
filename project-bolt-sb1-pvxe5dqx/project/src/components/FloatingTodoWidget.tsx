@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Pin,
@@ -101,6 +101,8 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
   const [quickTitle, setQuickTitle] = useState<string>('');
   const [todos, setTodos] = useState<TodoNote[]>(() => getTodoNotes());
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const pipExpandedSizeRef = useRef<{ width: number; height: number } | null>(null);
 
   const openPipWindow = async () => {
     if (!isDocumentPipSupported() || !window.documentPictureInPicture) return;
@@ -109,10 +111,15 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
       return;
     }
     try {
+      const initialWidth = minimized ? 260 : 340;
+      const initialHeight = minimized ? 52 : 480;
       const win = await window.documentPictureInPicture.requestWindow({
-        width: 340,
-        height: 480,
+        width: initialWidth,
+        height: initialHeight,
       });
+      if (!minimized) {
+        pipExpandedSizeRef.current = null;
+      }
       win.document.title = lang === 'vi' ? 'Việc cần làm - VocabMaster' : 'To-Do - VocabMaster';
       copyStylesToPipWindow(win);
       win.document.body.style.margin = '0';
@@ -209,6 +216,33 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
     setTodoWidgetPinned(false);
   };
 
+  const handleToggleMinimize = () => {
+    const nextMinimized = !minimized;
+    if (pipWindow && !pipWindow.closed) {
+      try {
+        const chromeWidth = Math.max(0, pipWindow.outerWidth - pipWindow.innerWidth);
+        const chromeHeight = Math.max(0, pipWindow.outerHeight - pipWindow.innerHeight);
+        if (nextMinimized) {
+          pipExpandedSizeRef.current = {
+            width: pipWindow.outerWidth,
+            height: pipWindow.outerHeight,
+          };
+          const headerHeight = headerRef.current?.offsetHeight ?? 44;
+          pipWindow.resizeTo(260 + chromeWidth, headerHeight + chromeHeight);
+        } else {
+          const target = pipExpandedSizeRef.current ?? {
+            width: 340 + chromeWidth,
+            height: 480 + chromeHeight,
+          };
+          pipWindow.resizeTo(target.width, target.height);
+        }
+      } catch {
+        // Ignore resize restrictions from browser/OS
+      }
+    }
+    setMinimized(nextMinimized);
+  };
+
   const priorityDotCls = (p: TodoPriority) => {
     if (p === 'high') return 'bg-rose-500';
     if (p === 'medium') return 'bg-amber-500';
@@ -250,7 +284,12 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
       }
     >
       {/* Widget Header */}
-      <div className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b shrink-0 ${headerCls}`}>
+      <div
+        ref={headerRef}
+        className={`flex items-center justify-between gap-2 px-3 py-2.5 shrink-0 ${
+          minimized ? '' : 'border-b'
+        } ${isInPip && minimized ? 'flex-1' : ''} ${headerCls}`}
+      >
         <div className="flex items-center gap-2 min-w-0">
           <Pin
             className={`w-3.5 h-3.5 shrink-0 ${
@@ -309,28 +348,26 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
           >
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
-          {!isInPip && (
-            <button
-              type="button"
-              onClick={() => setMinimized((prev) => !prev)}
-              title={
-                minimized
-                  ? lang === 'vi'
-                    ? 'Mở rộng'
-                    : 'Expand'
-                  : lang === 'vi'
-                  ? 'Thu gọn'
-                  : 'Minimize'
-              }
-              className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-slate-500/10 transition-colors cursor-pointer"
-            >
-              {minimized ? (
-                <Maximize2 className="w-3.5 h-3.5" />
-              ) : (
-                <Minus className="w-3.5 h-3.5" />
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleToggleMinimize}
+            title={
+              minimized
+                ? lang === 'vi'
+                  ? 'Mở rộng'
+                  : 'Expand'
+                : lang === 'vi'
+                ? 'Thu gọn'
+                : 'Minimize'
+            }
+            className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-slate-500/10 transition-colors cursor-pointer"
+          >
+            {minimized ? (
+              <Maximize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Minus className="w-3.5 h-3.5" />
+            )}
+          </button>
           <button
             type="button"
             onClick={handleUnpin}
@@ -342,7 +379,7 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
         </div>
       </div>
 
-      {(!minimized || isInPip) && (
+      {!minimized && (
         <div className={`p-2.5 space-y-2.5 ${isInPip ? 'flex-1 flex flex-col min-h-0' : ''}`}>
           {/* Quick Add */}
           <form onSubmit={handleQuickAdd} className="flex items-center gap-1.5 shrink-0">
