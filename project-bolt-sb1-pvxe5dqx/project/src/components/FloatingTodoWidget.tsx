@@ -111,8 +111,8 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
       return;
     }
     try {
-      const initialWidth = minimized ? 150 : 340;
-      const initialHeight = minimized ? 32 : 480;
+      const initialWidth = minimized ? 260 : 340;
+      const initialHeight = minimized ? 52 : 480;
       const win = await window.documentPictureInPicture.requestWindow({
         width: initialWidth,
         height: initialHeight,
@@ -227,7 +227,8 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
             width: pipWindow.outerWidth,
             height: pipWindow.outerHeight,
           };
-          pipWindow.resizeTo(150 + chromeWidth, 28 + chromeHeight);
+          const headerHeight = headerRef.current?.offsetHeight ?? 44;
+          pipWindow.resizeTo(260 + chromeWidth, headerHeight + chromeHeight);
         } else {
           const target = pipExpandedSizeRef.current ?? {
             width: 340 + chromeWidth,
@@ -285,27 +286,13 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
       {/* Widget Header */}
       <div
         ref={headerRef}
-        className={`flex items-center justify-between ${
-          minimized
-            ? 'gap-1.5 px-2 py-1'
-            : 'gap-2 px-3 py-2.5 border-b'
-        } shrink-0 ${isInPip && minimized ? 'flex-1' : ''} ${headerCls}`}
+        className={`flex items-center justify-between gap-2 px-3 py-2.5 shrink-0 ${
+          minimized ? '' : 'border-b'
+        } ${isInPip && minimized ? 'flex-1' : ''} ${headerCls}`}
       >
-        <div
-          onClick={minimized ? handleToggleMinimize : undefined}
-          title={
-            minimized
-              ? lang === 'vi'
-                ? 'Nhấn để mở rộng'
-                : 'Click to expand'
-              : undefined
-          }
-          className={`flex items-center min-w-0 ${
-            minimized ? 'gap-1.5 cursor-pointer' : 'gap-2'
-          }`}
-        >
+        <div className="flex items-center gap-2 min-w-0">
           <Pin
-            className={`${minimized ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0 ${
+            className={`w-3.5 h-3.5 shrink-0 ${
               theme === 'cinema'
                 ? 'text-amber-400'
                 : theme === 'retro'
@@ -313,11 +300,9 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
                 : 'text-sky-600'
             }`}
           />
-          {!minimized && (
-            <span className="text-xs font-bold truncate">
-              {lang === 'vi' ? 'Việc cần làm' : 'To-Do'}
-            </span>
-          )}
+          <span className="text-xs font-bold truncate">
+            {lang === 'vi' ? 'Việc cần làm' : 'To-Do'}
+          </span>
           <span
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
               theme === 'cinema'
@@ -332,7 +317,7 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          {!isInPip && !minimized && isDocumentPipSupported() && (
+          {!isInPip && isDocumentPipSupported() && (
             <button
               type="button"
               onClick={() => void openPipWindow()}
@@ -352,19 +337,17 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
               <PictureInPicture2 className="w-3.5 h-3.5" />
             </button>
           )}
-          {!minimized && (
-            <button
-              type="button"
-              onClick={() => {
-                window.focus();
-                onOpenTodos();
-              }}
-              title={lang === 'vi' ? 'Mở trang Việc cần làm' : 'Open To-Do page'}
-              className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-slate-500/10 transition-colors cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              window.focus();
+              onOpenTodos();
+            }}
+            title={lang === 'vi' ? 'Mở trang Việc cần làm' : 'Open To-Do page'}
+            className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-slate-500/10 transition-colors cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={handleToggleMinimize}
@@ -377,12 +360,10 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
                 ? 'Thu gọn'
                 : 'Minimize'
             }
-            className={`${
-              minimized ? 'p-0.5' : 'p-1'
-            } rounded-lg opacity-70 hover:opacity-100 hover:bg-slate-500/10 transition-colors cursor-pointer`}
+            className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-slate-500/10 transition-colors cursor-pointer"
           >
             {minimized ? (
-              <Maximize2 className="w-3 h-3" />
+              <Maximize2 className="w-3.5 h-3.5" />
             ) : (
               <Minus className="w-3.5 h-3.5" />
             )}
@@ -391,11 +372,9 @@ export function FloatingTodoWidget({ onOpenTodos }: FloatingTodoWidgetProps) {
             type="button"
             onClick={handleUnpin}
             title={lang === 'vi' ? 'Bỏ ghim khỏi màn hình' : 'Unpin from screen'}
-            className={`${
-              minimized ? 'p-0.5' : 'p-1'
-            } rounded-lg text-rose-500/80 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer`}
+            className="p-1 rounded-lg text-rose-500/80 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
           >
-            <X className={minimized ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
