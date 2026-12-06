@@ -1,4 +1,12 @@
-import type { Language, Vocabulary, ClozeQuestion, CollocationItem, CompanionChestWord } from '@/lib/types';
+import type {
+  Language,
+  Vocabulary,
+  ClozeQuestion,
+  CollocationItem,
+  CompanionChestWord,
+  SpeakingLesson,
+  SpeakingFeedback,
+} from '@/lib/types';
 import type { GrammarEvaluation, DetectedError, NativeAlternative, ErrorType } from '@/lib/grammarCheck';
 import {
   getCollocationsForWordFromCache,
@@ -1740,4 +1748,297 @@ Return strictly a JSON object:
     console.warn(`[GeminiService] fetchExampleSentenceForWord failed for "${word}":`, err);
   }
   return null;
+}
+
+// ============================================================================
+// 8. AI SPEAKING PRACTICE (Topics & Evaluation from Vocabulary Chest)
+// ============================================================================
+
+/**
+ * Generates short speaking practice lessons with topics tailored to the user's vocabulary chest.
+ */
+export async function generateSpeakingLessons(
+  poolVocabs: Vocabulary[],
+  wordsPerLesson: number = 4,
+  lessonCount: number = 3
+): Promise<SpeakingLesson[]> {
+  if (poolVocabs.length === 0) return [];
+
+  const safeWordsPerLesson = Math.max(2, Math.min(wordsPerLesson, poolVocabs.length, 6));
+  const safeLessonCount = Math.max(1, Math.min(lessonCount, 3));
+
+  // Build candidate slices by shuffling pool so each lesson has fresh words
+  const shuffled = [...poolVocabs].sort(() => Math.random() - 0.5);
+  const candidateSlices: Vocabulary[][] = [];
+  for (let i = 0; i < safeLessonCount; i++) {
+    const slice: Vocabulary[] = [];
+    for (let j = 0; j < safeWordsPerLesson; j++) {
+      const item = shuffled[(i * safeWordsPerLesson + j) % shuffled.length];
+      if (!slice.some((s) => s.id === item.id)) {
+        slice.push(item);
+      }
+    }
+    candidateSlices.push(slice);
+  }
+
+  const buildFallbackLessons = (): SpeakingLesson[] => {
+    return candidateSlices.map((words, idx) => {
+      const cat = words[0]?.category || 'Daily Life';
+      const wordListStr = words.map((w) => w.word).join(', ');
+      return {
+        id: `fallback-speaking-${Date.now()}-${idx}`,
+        topicEn: `${cat} Reflection #${idx + 1}`,
+        topicVi: `Chia sẻ ngắn chủ đề ${cat} (#${idx + 1})`,
+        promptEn: `Speak for 30–60 seconds about a real-life experience or opinion related to "${cat}", naturally using these words: ${wordListStr}.`,
+        promptVi: `Hãy nói ngắn trong 30–60 giây về một trải nghiệm hoặc quan điểm thực tế liên quan đến chủ đề "${cat}", cố gắng lồng ghép tự nhiên các từ: ${wordListStr}.`,
+        targetDurationSec: 45,
+        targetWords: words,
+        guidingPoints: [
+          {
+            en: 'Set the context: When or where did this happen?',
+            vi: 'Mở đầu bối cảnh: Chuyện này xảy ra khi nào hoặc ở đâu?',
+          },
+          {
+            en: `Include your key words (${words.slice(0, 2).map((w) => w.word).join(', ')}...) to explain the main point.`,
+            vi: 'Dùng các từ vựng mục tiêu để diễn đạt ý chính hoặc cảm nhận.',
+          },
+          {
+            en: 'Wrap up with one takeaway or lesson learned.',
+            vi: 'Kết lại bằng một bài học hoặc suy nghĩ cá nhân.',
+          },
+        ],
+        sampleAnswer: `Recently, I thought a lot about ${cat.toLowerCase()}. In daily life, it is important to remember ${words.map((w) => w.word).join(' and ')}. Taking small steps every day helps me stay consistent and improve step by step.`,
+        sampleTranslation: `Gần đây mình suy nghĩ khá nhiều về chủ đề ${cat}. Trong cuộc sống hằng ngày, việc ghi nhớ và áp dụng những yếu tố này giúp mình tiến bộ từng bước một cách bền vững.`,
+      };
+    });
+  };
+
+  if (!isGeminiConfigured()) {
+    return buildFallbackLessons();
+  }
+
+  // Provide up to 24 candidate words so Gemini can group them into coherent real-life topics
+  const promptPool = shuffled.slice(0, Math.min(24, shuffled.length));
+  const vocabListText = promptPool
+    .map(
+      (v, idx) =>
+        `${idx + 1}. id="${v.id}" word="${v.word}" type="${v.type || 'word'}" meaning="${v.meaning}" category="${v.category || 'General'}"`
+    )
+    .join('\n');
+
+  const prompt = `You are an expert English Speaking Coach designing SHORT, practical 30–60 second speaking practice lessons for a Vietnamese learner.
+
+From the user's personal vocabulary chest below, create ${safeLessonCount} distinct, engaging, real-life speaking topics (daily life, work, study, technology, habits, storytelling, opinions).
+For each topic, pick ${safeWordsPerLesson} words from the list below that naturally fit together in that topic!
+
+User's Vocabulary Chest:
+${vocabListText}
+
+REQUIREMENTS:
+- Each lesson should feel approachable and focused on a 30–60 second spoken response (about 4–6 sentences).
+- "targetWordIds": array of exact "id" strings from the input list (exactly ${safeWordsPerLesson} words per lesson).
+- "topicEn" & "topicVi": short, catchy topic title in English and Vietnamese.
+- "promptEn" & "promptVi": clear 1–2 sentence speaking prompt telling the learner what to talk about.
+- "guidingPoints": 3 short bullet points (each with "en" and "vi") to help the learner structure their answer quickly.
+- "sampleAnswer": a natural, conversational 4–5 sentence model spoken answer using ALL the chosen target words naturally.
+- "sampleTranslation": natural Vietnamese translation of "sampleAnswer".
+
+Return strictly a JSON array of ${safeLessonCount} objects:
+[
+  {
+    "topicEn": "Overcoming a Tough Challenge",
+    "topicVi": "Vượt qua một thử thách khó khăn",
+    "promptEn": "Talk for about 45 seconds about a difficult situation you faced recently and how you handled it.",
+    "promptVi": "Hãy nói khoảng 45 giây về một tình huống khó khăn bạn gặp gần đây và cách bạn xử lý nó.",
+    "targetDurationSec": 45,
+    "targetWordIds": ["id1", "id2"],
+    "guidingPoints": [
+      { "en": "What was the challenge?", "vi": "Thử thách đó là gì?" },
+      { "en": "How did you react or solve it?", "vi": "Bạn đã phản ứng hoặc giải quyết ra sao?" },
+      { "en": "What did you learn from it?", "vi": "Bạn rút ra được bài học gì?" }
+    ],
+    "sampleAnswer": "...",
+    "sampleTranslation": "..."
+  }
+]`;
+
+  try {
+    const text = await geminiGenerate(prompt, {
+      temperature: 0.4,
+      responseMimeType: 'application/json',
+    });
+
+    const parsed = cleanAndParseJSON<
+      Array<{
+        topicEn: string;
+        topicVi: string;
+        promptEn: string;
+        promptVi: string;
+        targetDurationSec?: number;
+        targetWordIds?: string[];
+        guidingPoints?: Array<{ en: string; vi: string }>;
+        sampleAnswer: string;
+        sampleTranslation: string;
+      }>
+    >(text);
+
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return buildFallbackLessons();
+    }
+
+    return parsed.slice(0, safeLessonCount).map((item, idx) => {
+      const idSet = new Set(Array.isArray(item.targetWordIds) ? item.targetWordIds : []);
+      let matchedWords = poolVocabs.filter((v) => idSet.has(v.id));
+
+      // Fallback if AI omitted or altered IDs: detect target words in sampleAnswer or use slice
+      if (matchedWords.length === 0 && item.sampleAnswer) {
+        matchedWords = promptPool.filter((v) => {
+          const escaped = v.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return new RegExp(`\\b${escaped}\\b`, 'i').test(item.sampleAnswer);
+        });
+      }
+      if (matchedWords.length === 0) {
+        matchedWords = candidateSlices[idx % candidateSlices.length];
+      }
+
+      return {
+        id: `ai-speaking-${Date.now()}-${idx}`,
+        topicEn: (item.topicEn || '').trim() || `Speaking Topic #${idx + 1}`,
+        topicVi: (item.topicVi || '').trim() || `Chủ đề luyện nói #${idx + 1}`,
+        promptEn: (item.promptEn || '').trim(),
+        promptVi: (item.promptVi || '').trim(),
+        targetDurationSec: item.targetDurationSec || 45,
+        targetWords: matchedWords.slice(0, safeWordsPerLesson),
+        guidingPoints: Array.isArray(item.guidingPoints) ? item.guidingPoints.slice(0, 4) : [],
+        sampleAnswer: (item.sampleAnswer || '').trim(),
+        sampleTranslation: (item.sampleTranslation || '').trim(),
+      };
+    });
+  } catch (err) {
+    console.warn('[GeminiService] generateSpeakingLessons failed, using fallback:', err);
+    return buildFallbackLessons();
+  }
+}
+
+/**
+ * Evaluates the user's spoken transcript for a SpeakingLesson and returns actionable AI feedback.
+ */
+export async function evaluateSpeakingResponse(
+  lesson: SpeakingLesson,
+  transcript: string
+): Promise<SpeakingFeedback> {
+  const cleanTranscript = (transcript || '').trim();
+  const targetWordStrings = lesson.targetWords.map((w) => w.word);
+
+  const detectUsedWords = (text: string): { used: string[]; missed: string[] } => {
+    const used: string[] = [];
+    const missed: string[] = [];
+    for (const w of targetWordStrings) {
+      const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escaped}\\b`, 'i').test(text)) {
+        used.push(w);
+      } else {
+        missed.push(w);
+      }
+    }
+    return { used, missed };
+  };
+
+  const { used, missed } = detectUsedWords(cleanTranscript);
+
+  const buildFallbackFeedback = (): SpeakingFeedback => {
+    const wordCount = cleanTranscript ? cleanTranscript.split(/\s+/).length : 0;
+    const vocabScore =
+      targetWordStrings.length > 0
+        ? Math.round((used.length / targetWordStrings.length) * 100)
+        : 75;
+    const fluencyScore = Math.min(95, Math.max(40, wordCount * 2));
+    const relevanceScore = wordCount >= 15 ? 80 : 60;
+    const overallScore = Math.round(vocabScore * 0.4 + fluencyScore * 0.3 + relevanceScore * 0.3);
+
+    return {
+      overallScore,
+      vocabScore,
+      fluencyScore,
+      relevanceScore,
+      usedTargetWords: used,
+      missedTargetWords: missed,
+      feedbackVi:
+        used.length === targetWordStrings.length
+          ? 'Tuyệt vời! Bạn đã lồng ghép được toàn bộ các từ vựng mục tiêu vào bài nói.'
+          : `Bạn đã dùng ${used.length}/${targetWordStrings.length} từ mục tiêu. Hãy thử nói thêm 1–2 câu để đưa các từ còn thiếu (${missed.join(', ')}) vào tự nhiên hơn nhé.`,
+      grammarCorrections: [],
+      improvedResponse: lesson.sampleAnswer,
+      improvedTranslation: lesson.sampleTranslation,
+    };
+  };
+
+  if (!isGeminiConfigured() || !cleanTranscript) {
+    return buildFallbackFeedback();
+  }
+
+  const targetSummary = lesson.targetWords
+    .map((w) => `"${w.word}" (${w.meaning})`)
+    .join(', ');
+
+  const prompt = `You are a friendly, encouraging English Speaking Coach evaluating a Vietnamese learner's short spoken response.
+
+Topic: "${lesson.topicEn}"
+Prompt: "${lesson.promptEn}"
+Target Vocabulary Words from Learner's Chest: ${targetSummary}
+
+Learner's Spoken Transcript:
+"${cleanTranscript}"
+
+Evaluate the transcript and return strictly a JSON object:
+{
+  "overallScore": 82,
+  "vocabScore": 85,
+  "fluencyScore": 80,
+  "relevanceScore": 85,
+  "usedTargetWords": ["word1"],
+  "missedTargetWords": ["word2"],
+  "feedbackVi": "Nhận xét chi tiết, khích lệ bằng tiếng Việt (3-4 câu): điểm mạnh, cách dùng từ vựng, và gợi ý cải thiện độ tự nhiên.",
+  "grammarCorrections": [
+    {
+      "original": "exact short phrase from learner's transcript that has an error or sounds unnatural",
+      "corrected": "natural corrected phrase",
+      "reasonVi": "Giải thích ngắn gọn bằng tiếng Việt"
+    }
+  ],
+  "improvedResponse": "A polished, natural 4-5 sentence spoken version keeping the learner's own ideas while fixing grammar and naturally incorporating ALL target words.",
+  "improvedTranslation": "Bản dịch tiếng Việt tự nhiên của improvedResponse"
+}
+
+RULES:
+- Scores must be integers 0–100. Note this is a spoken transcript (minor punctuation differences shouldn't be penalized).
+- Limit "grammarCorrections" to at most 3 key improvements (or [] if none).
+- Keep "feedbackVi" constructive, warm, and clear.`;
+
+  try {
+    const text = await geminiGenerate(prompt, {
+      temperature: 0.25,
+      responseMimeType: 'application/json',
+    });
+    const parsed = cleanAndParseJSON<SpeakingFeedback>(text);
+    if (!parsed || typeof parsed.overallScore !== 'number') {
+      return buildFallbackFeedback();
+    }
+
+    return {
+      overallScore: Math.max(0, Math.min(100, Math.round(parsed.overallScore))),
+      vocabScore: Math.max(0, Math.min(100, Math.round(parsed.vocabScore ?? 75))),
+      fluencyScore: Math.max(0, Math.min(100, Math.round(parsed.fluencyScore ?? 75))),
+      relevanceScore: Math.max(0, Math.min(100, Math.round(parsed.relevanceScore ?? 75))),
+      usedTargetWords: Array.isArray(parsed.usedTargetWords) ? parsed.usedTargetWords : used,
+      missedTargetWords: Array.isArray(parsed.missedTargetWords) ? parsed.missedTargetWords : missed,
+      feedbackVi: (parsed.feedbackVi || '').trim() || buildFallbackFeedback().feedbackVi,
+      grammarCorrections: Array.isArray(parsed.grammarCorrections) ? parsed.grammarCorrections.slice(0, 3) : [],
+      improvedResponse: (parsed.improvedResponse || '').trim() || lesson.sampleAnswer,
+      improvedTranslation: (parsed.improvedTranslation || '').trim() || lesson.sampleTranslation,
+    };
+  } catch (err) {
+    console.warn('[GeminiService] evaluateSpeakingResponse failed, using fallback:', err);
+    return buildFallbackFeedback();
+  }
 }

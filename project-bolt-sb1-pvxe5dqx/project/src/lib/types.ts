@@ -30,6 +30,7 @@ export type TabKey =
   | 'typing'
   | 'sentence'
   | 'cloze'
+  | 'speaking'
   | 'todos'
   | 'analytics';
 
@@ -109,4 +110,37 @@ export interface SentenceResult {
     translation: string;
     explanation: string;
   }>;
+}
+
+export interface SpeakingLesson {
+  id: string;
+  topicEn: string;
+  topicVi: string;
+  promptEn: string;
+  promptVi: string;
+  targetDurationSec: number;
+  targetWords: Vocabulary[];
+  guidingPoints: Array<{
+    en: string;
+    vi: string;
+  }>;
+  sampleAnswer: string;
+  sampleTranslation: string;
+}
+
+export interface SpeakingFeedback {
+  overallScore: number;
+  vocabScore: number;
+  fluencyScore: number;
+  relevanceScore: number;
+  usedTargetWords: string[];
+  missedTargetWords: string[];
+  feedbackVi: string;
+  grammarCorrections: Array<{
+    original: string;
+    corrected: string;
+    reasonVi: string;
+  }>;
+  improvedResponse: string;
+  improvedTranslation: string;
 }

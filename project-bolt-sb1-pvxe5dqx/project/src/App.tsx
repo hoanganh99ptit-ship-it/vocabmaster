@@ -11,6 +11,7 @@ import { Quiz } from '@/pages/Quiz';
 import { TypingTest } from '@/pages/TypingTest';
 import { SentenceBuilding } from '@/pages/SentenceBuilding';
 import { ClozeTest } from '@/pages/ClozeTest';
+import { SpeakingPractice } from '@/pages/SpeakingPractice';
 import { TodoNotes } from '@/pages/TodoNotes';
 import { Analytics } from '@/pages/Analytics';
 import { PenaltyLockModal } from '@/components/PenaltyLockModal';
@@ -168,6 +169,7 @@ function AppContent() {
             {activeTab === 'typing' && <TypingTest />}
             {activeTab === 'sentence' && <SentenceBuilding />}
             {activeTab === 'cloze' && <ClozeTest onNavigate={handleTabChange} />}
+            {activeTab === 'speaking' && <SpeakingPractice onNavigate={handleTabChange} />}
             {activeTab === 'todos' && <TodoNotes />}
             {activeTab === 'analytics' && <Analytics onNavigate={handleTabChange} />}
           </>

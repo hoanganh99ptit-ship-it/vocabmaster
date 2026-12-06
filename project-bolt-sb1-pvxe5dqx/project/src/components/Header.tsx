@@ -18,6 +18,7 @@ import {
   ChevronDown,
   GraduationCap,
   Settings,
+  Mic,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -46,11 +47,12 @@ const TABS: {
   { key: 'typing', labelKey: 'tabTyping', icon: Keyboard, descriptionVi: 'Luyện gõ từ vựng', descriptionEn: 'Typing test' },
   { key: 'sentence', labelKey: 'tabSentence', icon: PenTool, descriptionVi: 'Luyện đặt câu ngữ pháp', descriptionEn: 'Sentence building' },
   { key: 'cloze', labelKey: 'tabCloze', icon: Layers, descriptionVi: 'Đục lỗ ngữ cảnh', descriptionEn: 'Cloze test' },
+  { key: 'speaking', labelKey: 'tabSpeaking', icon: Mic, descriptionVi: 'Luyện nói ngắn với AI', descriptionEn: 'AI short speaking' },
   { key: 'todos', labelKey: 'tabTodos', icon: ListTodo, descriptionVi: 'Ghi chú việc cần làm', descriptionEn: 'Study to-do & notes' },
   { key: 'analytics', labelKey: 'tabAnalytics', icon: BarChart3, descriptionVi: 'Thống kê & Mục tiêu tuần', descriptionEn: 'Skill stats & weekly goals' },
 ];
 
-const PRACTICE_KEYS: TabKey[] = ['quiz', 'typing', 'sentence', 'cloze'];
+const PRACTICE_KEYS: TabKey[] = ['quiz', 'typing', 'sentence', 'cloze', 'speaking'];
 
 export function Header({ activeTab, onTabChange }: HeaderProps) {
   const { user, signOut } = useAuth();
