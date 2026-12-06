@@ -144,3 +144,28 @@ export interface SpeakingFeedback {
   improvedResponse: string;
   improvedTranslation: string;
 }
+
+export interface SpeakingPassage {
+  id: string;
+  titleEn: string;
+  titleVi: string;
+  passageEn: string;
+  passageVi: string;
+  targetWords: Vocabulary[];
+  readingTipsVi?: string;
+}
+
+export interface PassageReadingFeedback {
+  accuracyScore: number;
+  matchedWordsCount: number;
+  totalWordsCount: number;
+  matchedTargetWords: string[];
+  missedTargetWords: string[];
+  wordResults: Array<{
+    token: string;
+    isWord: boolean;
+    matched: boolean;
+    isTarget: boolean;
+  }>;
+  feedbackVi: string;
+}

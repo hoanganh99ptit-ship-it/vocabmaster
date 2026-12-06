@@ -6,6 +6,8 @@ import type {
   CompanionChestWord,
   SpeakingLesson,
   SpeakingFeedback,
+  SpeakingPassage,
+  PassageReadingFeedback,
 } from '@/lib/types';
 import type { GrammarEvaluation, DetectedError, NativeAlternative, ErrorType } from '@/lib/grammarCheck';
 import {
@@ -2041,4 +2043,230 @@ RULES:
     console.warn('[GeminiService] evaluateSpeakingResponse failed, using fallback:', err);
     return buildFallbackFeedback();
   }
+}
+
+/**
+ * Generates short, natural English reading/shadowing passages containing review words from the user's chest.
+ */
+export async function generateSpeakingPassages(
+  poolVocabs: Vocabulary[],
+  wordsPerPassage: number = 4,
+  passageCount: number = 3
+): Promise<SpeakingPassage[]> {
+  if (poolVocabs.length === 0) return [];
+
+  const safeWordsPerPassage = Math.max(2, Math.min(wordsPerPassage, poolVocabs.length, 6));
+  const safePassageCount = Math.max(1, Math.min(passageCount, 3));
+
+  const shuffled = [...poolVocabs].sort(() => Math.random() - 0.5);
+  const candidateSlices: Vocabulary[][] = [];
+  for (let i = 0; i < safePassageCount; i++) {
+    const slice: Vocabulary[] = [];
+    for (let j = 0; j < safeWordsPerPassage; j++) {
+      const item = shuffled[(i * safeWordsPerPassage + j) % shuffled.length];
+      if (!slice.some((s) => s.id === item.id)) {
+        slice.push(item);
+      }
+    }
+    candidateSlices.push(slice);
+  }
+
+  const buildFallbackPassages = (): SpeakingPassage[] => {
+    return candidateSlices.map((words, idx) => {
+      const cat = words[0]?.category || 'Daily Life';
+      const wordList = words.map((w) => w.word);
+      const passageEn = `In everyday life, improving our skills in ${cat.toLowerCase()} takes steady practice. Today I focused on ${wordList[0]} while trying to remember ${wordList.slice(1).join(' and ')}. Speaking a short paragraph out loud every morning builds confidence and helps new vocabulary stick naturally.`;
+      return {
+        id: `fallback-passage-${Date.now()}-${idx}`,
+        titleEn: `${cat} Practice Passage #${idx + 1}`,
+        titleVi: `Đoạn luyện đọc chủ đề ${cat} (#${idx + 1})`,
+        passageEn,
+        passageVi: `Trong cuộc sống hằng ngày, việc rèn luyện kỹ năng ở chủ đề ${cat} đòi hỏi sự kiên trì. Hôm nay mình tập trung vào ${wordList[0]} và ôn lại ${wordList.slice(1).join(', ')}. Đọc to một đoạn văn ngắn mỗi sáng giúp tăng sự tự tin và ghi nhớ từ vựng tự nhiên hơn.`,
+        targetWords: words,
+        readingTipsVi: 'Đọc chậm rãi, nhấn rõ các từ vựng mục tiêu được tô sáng và ngắt nghỉ nhẹ ở dấu phẩy, dấu chấm.',
+      };
+    });
+  };
+
+  if (!isGeminiConfigured()) {
+    return buildFallbackPassages();
+  }
+
+  const promptPool = shuffled.slice(0, Math.min(24, shuffled.length));
+  const vocabListText = promptPool
+    .map(
+      (v, idx) =>
+        `${idx + 1}. id="${v.id}" word="${v.word}" type="${v.type || 'word'}" meaning="${v.meaning}" category="${v.category || 'General'}"`
+    )
+    .join('\n');
+
+  const prompt = `You are an expert English Pronunciation & Speaking Coach.
+Create ${safePassageCount} SHORT, natural, engaging English speaking/shadowing passages (3–5 sentences, ~50–80 words each) for a Vietnamese learner to read aloud and practice speaking.
+
+From the user's vocabulary chest below, pick ${safeWordsPerPassage} words per passage that naturally fit together and weave EVERY chosen word (in its exact form) into the passage!
+
+User's Vocabulary Chest:
+${vocabListText}
+
+REQUIREMENTS:
+- Each passage must sound like natural spoken English (a mini story, vlog reflection, workplace update, or daily habit) — NOT a dry textbook definition list.
+- Include ALL ${safeWordsPerPassage} chosen target words naturally inside "passageEn" using their exact spelling.
+- "targetWordIds": array of the exact "id" strings of those ${safeWordsPerPassage} words.
+- "titleEn" & "titleVi": short, catchy title in English and Vietnamese.
+- "passageVi": natural Vietnamese translation of "passageEn".
+- "readingTipsVi": 1 short, practical pronunciation/intonation tip in Vietnamese for reading this passage aloud (e.g., where to pause, stress, or link sounds).
+
+Return strictly a JSON array of ${safePassageCount} objects:
+[
+  {
+    "titleEn": "A Productive Morning Routine",
+    "titleVi": "Thói quen buổi sáng hiệu quả",
+    "passageEn": "...",
+    "passageVi": "...",
+    "targetWordIds": ["id1", "id2"],
+    "readingTipsVi": "Ngắt nhịp nhẹ sau dấu phẩy và nhấn trọng âm rõ vào các từ mục tiêu."
+  }
+]`;
+
+  try {
+    const text = await geminiGenerate(prompt, {
+      temperature: 0.45,
+      responseMimeType: 'application/json',
+    });
+
+    const parsed = cleanAndParseJSON<
+      Array<{
+        titleEn: string;
+        titleVi: string;
+        passageEn: string;
+        passageVi: string;
+        targetWordIds?: string[];
+        readingTipsVi?: string;
+      }>
+    >(text);
+
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return buildFallbackPassages();
+    }
+
+    return parsed.slice(0, safePassageCount).map((item, idx) => {
+      const idSet = new Set(Array.isArray(item.targetWordIds) ? item.targetWordIds : []);
+      let matchedWords = poolVocabs.filter((v) => idSet.has(v.id));
+
+      if (matchedWords.length === 0 && item.passageEn) {
+        matchedWords = promptPool.filter((v) => {
+          const escaped = v.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return new RegExp(`\\b${escaped}\\b`, 'i').test(item.passageEn);
+        });
+      }
+      if (matchedWords.length === 0) {
+        matchedWords = candidateSlices[idx % candidateSlices.length];
+      }
+
+      return {
+        id: `ai-passage-${Date.now()}-${idx}`,
+        titleEn: (item.titleEn || '').trim() || `Speaking Passage #${idx + 1}`,
+        titleVi: (item.titleVi || '').trim() || `Đoạn luyện nói #${idx + 1}`,
+        passageEn: (item.passageEn || '').trim(),
+        passageVi: (item.passageVi || '').trim(),
+        targetWords: matchedWords.slice(0, safeWordsPerPassage),
+        readingTipsVi: (item.readingTipsVi || '').trim(),
+      };
+    });
+  } catch (err) {
+    console.warn('[GeminiService] generateSpeakingPassages failed, using fallback:', err);
+    return buildFallbackPassages();
+  }
+}
+
+/**
+ * Compares the learner's spoken transcript against a SpeakingPassage word-by-word and generates feedback.
+ */
+export async function evaluatePassageReading(
+  passage: SpeakingPassage,
+  spokenTranscript: string
+): Promise<PassageReadingFeedback> {
+  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9']/g, '');
+  const spokenWords = (spokenTranscript || '')
+    .split(/\s+/)
+    .map(normalize)
+    .filter(Boolean);
+
+  const targetNormalizedSet = new Set(
+    passage.targetWords.flatMap((tw) =>
+      tw.word
+        .split(/\s+/)
+        .map(normalize)
+        .filter(Boolean)
+    )
+  );
+
+  // Tokenize passage preserving whitespace and punctuation
+  const rawTokens = passage.passageEn.match(/(\S+|\s+)/g) || [];
+  let spokenCursor = 0;
+  let matchedWordsCount = 0;
+  let totalWordsCount = 0;
+
+  const wordResults = rawTokens.map((token) => {
+    const clean = normalize(token);
+    if (!clean) {
+      return { token, isWord: false, matched: true, isTarget: false };
+    }
+    totalWordsCount++;
+    const isTarget = targetNormalizedSet.has(clean);
+
+    // Look ahead up to 5 words in spokenWords to handle minor skips/insertions
+    let foundIdx = -1;
+    const searchLimit = Math.min(spokenWords.length, spokenCursor + 6);
+    for (let i = spokenCursor; i < searchLimit; i++) {
+      if (spokenWords[i] === clean) {
+        foundIdx = i;
+        break;
+      }
+    }
+
+    if (foundIdx !== -1) {
+      spokenCursor = foundIdx + 1;
+      matchedWordsCount++;
+      return { token, isWord: true, matched: true, isTarget };
+    }
+
+    return { token, isWord: true, matched: false, isTarget };
+  });
+
+  const accuracyScore =
+    totalWordsCount > 0 ? Math.round((matchedWordsCount / totalWordsCount) * 100) : 0;
+
+  const matchedTargetWords: string[] = [];
+  const missedTargetWords: string[] = [];
+  const spokenLower = (spokenTranscript || '').toLowerCase();
+  for (const tw of passage.targetWords) {
+    const escaped = tw.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${escaped}\\b`, 'i').test(spokenLower)) {
+      matchedTargetWords.push(tw.word);
+    } else {
+      missedTargetWords.push(tw.word);
+    }
+  }
+
+  let feedbackVi =
+    accuracyScore >= 85
+      ? `Rất tốt! Bạn đọc khớp ${accuracyScore}% đoạn văn (${matchedTargetWords.length}/${passage.targetWords.length} từ cần ôn). Nhịp đọc rõ ràng và chuẩn xác.`
+      : accuracyScore >= 60
+      ? `Khá ổn (${accuracyScore}%). Bạn đã đọc đúng ${matchedTargetWords.length}/${passage.targetWords.length} từ cần ôn. Hãy thử đọc chậm lại ở các từ tô đỏ rồi bấm Nghe mẫu để nhại lại nhé.`
+      : `Bạn đọc khớp ${accuracyScore}%. Hãy bấm "Nghe đoạn văn" ở tốc độ 0.75x trước, sau đó đọc theo từng câu để máy nhận diện chính xác hơn.`;
+
+  if (missedTargetWords.length > 0 && accuracyScore >= 60) {
+    feedbackVi += ` Các từ cần chú ý phát âm lại: ${missedTargetWords.join(', ')}.`;
+  }
+
+  return {
+    accuracyScore,
+    matchedWordsCount,
+    totalWordsCount,
+    matchedTargetWords,
+    missedTargetWords,
+    wordResults,
+    feedbackVi,
+  };
 }

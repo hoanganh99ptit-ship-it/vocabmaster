@@ -23,13 +23,21 @@ import { useVocab } from '@/context/VocabContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/components/Toast';
-import { speak, stopSpeaking } from '@/lib/speech';
+import { speak, stopSpeaking, speedOptions } from '@/lib/speech';
 import { isDueForReview } from '@/lib/srs';
 import {
   generateSpeakingLessons,
   evaluateSpeakingResponse,
+  generateSpeakingPassages,
+  evaluatePassageReading,
 } from '@/services/geminiService';
-import type { SpeakingLesson, SpeakingFeedback, TabKey } from '@/lib/types';
+import type {
+  SpeakingLesson,
+  SpeakingFeedback,
+  SpeakingPassage,
+  PassageReadingFeedback,
+  TabKey,
+} from '@/lib/types';
 
 interface SpeechRecognitionInstance {
   continuous: boolean;
@@ -74,13 +82,21 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
 
   // Setup state
   const [phase, setPhase] = useState<'setup' | 'loading' | 'practice'>('setup');
+  const [practiceMode, setPracticeMode] = useState<'topic' | 'passage'>('passage');
   const [selectedChest, setSelectedChest] = useState<string>('ALL');
-  const [reviewScope, setReviewScope] = useState<'all' | 'due' | 'error'>('all');
+  const [reviewScope, setReviewScope] = useState<'all' | 'due' | 'error'>('due');
   const [wordsPerLesson, setWordsPerLesson] = useState<number>(4);
 
-  // Lessons state
+  // Lessons state (topic mode)
   const [lessons, setLessons] = useState<SpeakingLesson[]>([]);
   const [activeLessonIdx, setActiveLessonIdx] = useState<number>(0);
+
+  // Passages state (read-aloud passage mode)
+  const [passages, setPassages] = useState<SpeakingPassage[]>([]);
+  const [activePassageIdx, setActivePassageIdx] = useState<number>(0);
+  const [showPassageVi, setShowPassageVi] = useState<boolean>(false);
+  const [speechRate, setSpeechRate] = useState<number>(1.0);
+  const [passageFeedback, setPassageFeedback] = useState<PassageReadingFeedback | null>(null);
 
   // Practice & recording state
   const [transcript, setTranscript] = useState<string>('');
@@ -122,6 +138,7 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
   );
 
   const activeLesson = lessons[activeLessonIdx] || null;
+  const activePassage = passages[activePassageIdx] || null;
 
   // Cleanup on unmount
   useEffect(() => {
@@ -264,26 +281,45 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
     stopRecording();
     setPhase('loading');
     setFeedback(null);
+    setPassageFeedback(null);
     setTranscript('');
     setInterimText('');
     setElapsedSec(0);
     setShowSample(false);
+    setShowPassageVi(false);
 
     try {
-      const generated = await generateSpeakingLessons(pool, wordsPerLesson, 3);
-      if (generated.length === 0) {
-        show(
-          lang === 'vi'
-            ? 'Không thể tạo bài luyện nói lúc này. Hãy thử lại!'
-            : 'Could not generate speaking lessons. Please try again!',
-          'error'
-        );
-        setPhase('setup');
-        return;
+      if (practiceMode === 'passage') {
+        const generated = await generateSpeakingPassages(pool, wordsPerLesson, 3);
+        if (generated.length === 0) {
+          show(
+            lang === 'vi'
+              ? 'Không thể tạo đoạn văn lúc này. Hãy thử lại!'
+              : 'Could not generate passages. Please try again!',
+            'error'
+          );
+          setPhase('setup');
+          return;
+        }
+        setPassages(generated);
+        setActivePassageIdx(0);
+        setPhase('practice');
+      } else {
+        const generated = await generateSpeakingLessons(pool, wordsPerLesson, 3);
+        if (generated.length === 0) {
+          show(
+            lang === 'vi'
+              ? 'Không thể tạo bài luyện nói lúc này. Hãy thử lại!'
+              : 'Could not generate speaking lessons. Please try again!',
+            'error'
+          );
+          setPhase('setup');
+          return;
+        }
+        setLessons(generated);
+        setActiveLessonIdx(0);
+        setPhase('practice');
       }
-      setLessons(generated);
-      setActiveLessonIdx(0);
-      setPhase('practice');
     } catch {
       show(
         lang === 'vi' ? 'Đã xảy ra lỗi khi tạo bài luyện nói.' : 'Error generating lessons.',
@@ -304,7 +340,43 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
     setShowSample(false);
   };
 
+  const handleSelectPassage = (idx: number) => {
+    stopRecording();
+    stopSpeaking();
+    setActivePassageIdx(idx);
+    setTranscript('');
+    setInterimText('');
+    setElapsedSec(0);
+    setPassageFeedback(null);
+    setShowPassageVi(false);
+  };
+
   const handleEvaluate = async () => {
+    if (practiceMode === 'passage') {
+      if (!activePassage) return;
+      stopRecording();
+      const combined = `${transcript} ${interimText}`.trim();
+      if (!combined || combined.split(/\s+/).length < 3) {
+        show(
+          lang === 'vi'
+            ? 'Hãy đọc hoặc nhập ít nhất vài từ trước khi kiểm tra nhé!'
+            : 'Please read aloud or type at least a few words first!',
+          'error'
+        );
+        return;
+      }
+      setTranscript(combined);
+      setInterimText('');
+      setEvaluating(true);
+      try {
+        const result = await evaluatePassageReading(activePassage, combined);
+        setPassageFeedback(result);
+      } finally {
+        setEvaluating(false);
+      }
+      return;
+    }
+
     if (!activeLesson) return;
     stopRecording();
     const combined = `${transcript} ${interimText}`.trim();
@@ -339,6 +411,7 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
     setInterimText('');
     setElapsedSec(0);
     setFeedback(null);
+    setPassageFeedback(null);
   };
 
   const fullDisplayTranscript = interimText
@@ -347,15 +420,18 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
 
   const usedTargetWordSet = useMemo(() => {
     const set = new Set<string>();
-    if (!activeLesson) return set;
-    for (const w of activeLesson.targetWords) {
+    const targetList =
+      practiceMode === 'passage'
+        ? activePassage?.targetWords || []
+        : activeLesson?.targetWords || [];
+    for (const w of targetList) {
       const escaped = w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       if (new RegExp(`\\b${escaped}\\b`, 'i').test(fullDisplayTranscript)) {
         set.add(w.id);
       }
     }
     return set;
-  }, [activeLesson, fullDisplayTranscript]);
+  }, [practiceMode, activeLesson, activePassage, fullDisplayTranscript]);
 
   const formatDuration = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -452,6 +528,54 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
           </div>
 
           <div className="space-y-5">
+            {/* Mode selector */}
+            <div>
+              <label className="text-xs font-bold uppercase tracking-wider mb-2 block opacity-80">
+                {lang === 'vi' ? 'Chế độ luyện nói' : 'Practice Mode'}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPracticeMode('passage')}
+                  className={`p-3.5 rounded-2xl text-left border transition-all cursor-pointer ${
+                    practiceMode === 'passage'
+                      ? `${accentBtnCls} border-transparent shadow-sm`
+                      : `${subtleCardCls} hover:opacity-90`
+                  }`}
+                >
+                  <div className="text-xs font-bold flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5" />
+                    {lang === 'vi' ? 'Đọc đoạn văn AI tạo' : 'AI Short Passage Read-Aloud'}
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-1">
+                    {lang === 'vi'
+                      ? 'AI viết đoạn văn ngắn chứa từ cần ôn để bạn đọc theo & kiểm tra phát âm.'
+                      : 'AI writes a short passage with review words for shadowing & accuracy check.'}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPracticeMode('topic')}
+                  className={`p-3.5 rounded-2xl text-left border transition-all cursor-pointer ${
+                    practiceMode === 'topic'
+                      ? `${accentBtnCls} border-transparent shadow-sm`
+                      : `${subtleCardCls} hover:opacity-90`
+                  }`}
+                >
+                  <div className="text-xs font-bold flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    {lang === 'vi' ? 'Tự nói theo chủ đề AI' : 'Free Speaking by Topic'}
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-1">
+                    {lang === 'vi'
+                      ? 'AI gợi ý chủ đề & dàn ý để bạn tự nói 30–60s và chấm điểm.'
+                      : 'AI suggests a topic & outline for a 30–60s free response with coaching.'}
+                  </div>
+                </button>
+              </div>
+            </div>
+
             {/* Chest selector */}
             <div>
               <label className="text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-1.5 opacity-80">
@@ -555,7 +679,13 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
               className={`w-full py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer ${accentBtnCls}`}
             >
               <Sparkles className="w-4 h-4" />
-              {lang === 'vi' ? 'Tạo 3 chủ đề luyện nói với AI' : 'Generate 3 AI Speaking Topics'}
+              {practiceMode === 'passage'
+                ? lang === 'vi'
+                  ? 'Tạo 3 đoạn văn luyện nói với AI'
+                  : 'Generate 3 AI Practice Passages'
+                : lang === 'vi'
+                ? 'Tạo 3 chủ đề luyện nói với AI'
+                : 'Generate 3 AI Speaking Topics'}
             </button>
           </div>
         </div>
@@ -580,7 +710,341 @@ export function SpeakingPractice({ onNavigate }: SpeakingPracticeProps = {}) {
     );
   }
 
-  // PRACTICE PHASE
+  // PRACTICE PHASE — PASSAGE MODE
+  if (practiceMode === 'passage') {
+    if (!activePassage) return null;
+
+    const targetWordNormalized = new Set(
+      activePassage.targetWords.map((w) => w.word.toLowerCase())
+    );
+
+    const renderPassageText = () => {
+      if (passageFeedback) {
+        return (
+          <p className="text-base sm:text-lg leading-relaxed font-medium">
+            {passageFeedback.wordResults.map((item, idx) => {
+              if (!item.isWord) return <span key={idx}>{item.token}</span>;
+              return (
+                <span
+                  key={idx}
+                  onClick={() => speak(item.token.replace(/[^a-zA-Z0-9'-]/g, ''), speechRate)}
+                  title={lang === 'vi' ? 'Bấm để nghe phát âm từ này' : 'Click to hear word'}
+                  className={`cursor-pointer rounded px-0.5 transition-colors ${
+                    item.matched
+                      ? item.isTarget
+                        ? 'bg-emerald-500/25 text-emerald-400 font-bold underline decoration-emerald-400/60'
+                        : 'text-emerald-500'
+                      : item.isTarget
+                      ? 'bg-rose-500/25 text-rose-400 font-bold underline decoration-rose-400/60'
+                      : 'bg-rose-500/15 text-rose-400 underline decoration-dotted'
+                  }`}
+                >
+                  {item.token}
+                </span>
+              );
+            })}
+          </p>
+        );
+      }
+
+      // Highlight target words inside the passage before evaluation
+      const tokens = activePassage.passageEn.match(/(\S+|\s+)/g) || [];
+      return (
+        <p className="text-base sm:text-lg leading-relaxed font-medium">
+          {tokens.map((tok, idx) => {
+            const clean = tok.toLowerCase().replace(/[^a-z0-9'-]/g, '');
+            const matchedTarget = activePassage.targetWords.find(
+              (tw) =>
+                tw.word.toLowerCase() === clean ||
+                targetWordNormalized.has(clean)
+            );
+            if (matchedTarget) {
+              return (
+                <span
+                  key={idx}
+                  onClick={() => speak(matchedTarget.word, speechRate)}
+                  title={`${matchedTarget.word}: ${matchedTarget.meaning}`}
+                  className={`cursor-pointer px-1 py-0.5 rounded-md font-bold underline decoration-dotted underline-offset-4 ${
+                    usedTargetWordSet.has(matchedTarget.id)
+                      ? 'bg-emerald-500/20 text-emerald-400'
+                      : theme === 'cinema'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : theme === 'retro'
+                      ? 'bg-amber-200 text-amber-900'
+                      : 'bg-sky-100 text-sky-700'
+                  }`}
+                >
+                  {tok}
+                </span>
+              );
+            }
+            return <span key={idx}>{tok}</span>;
+          })}
+        </p>
+      );
+    };
+
+    return (
+      <div className="max-w-4xl mx-auto space-y-5">
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {passages.map((p, idx) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => handleSelectPassage(idx)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  idx === activePassageIdx
+                    ? `${accentBtnCls} border-transparent shadow-sm`
+                    : `${cardCls} opacity-80 hover:opacity-100`
+                }`}
+              >
+                {lang === 'vi' ? `Đoạn ${idx + 1}` : `Passage ${idx + 1}`}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleGenerateLessons()}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${cardCls} hover:opacity-90`}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              {lang === 'vi' ? 'Tạo 3 đoạn khác' : 'New Passages'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopRecording();
+                setPhase('setup');
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${cardCls} hover:opacity-90`}
+            >
+              {lang === 'vi' ? 'Cài đặt' : 'Setup'}
+            </button>
+          </div>
+        </div>
+
+        {/* Passage Card */}
+        <div className={`p-5 sm:p-6 rounded-3xl shadow-sm space-y-4 ${cardCls}`}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold">{activePassage.titleEn}</h2>
+              <p className={`text-xs mt-0.5 ${mutedTextCls}`}>{activePassage.titleVi}</p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Speed selector */}
+              <div className={`flex items-center rounded-xl p-0.5 ${subtleCardCls}`}>
+                {speedOptions
+                  .filter((o) => o.value >= 0.75)
+                  .map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setSpeechRate(opt.value)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        speechRate === opt.value
+                          ? accentBtnCls
+                          : 'opacity-70 hover:opacity-100'
+                      }`}
+                    >
+                      {opt.value}x
+                    </button>
+                  ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => speak(activePassage.passageEn, speechRate)}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subtleCardCls} hover:opacity-90`}
+              >
+                <Volume2 className="w-4 h-4 text-sky-500" />
+                {lang === 'vi' ? 'Nghe đoạn văn' : 'Listen'}
+              </button>
+            </div>
+          </div>
+
+          <div className={`p-4 sm:p-5 rounded-2xl ${subtleCardCls}`}>
+            {renderPassageText()}
+          </div>
+
+          {/* Target review words inside passage */}
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider opacity-75 mb-2">
+              {lang === 'vi'
+                ? `Từ cần ôn trong đoạn (${usedTargetWordSet.size}/${activePassage.targetWords.length})`
+                : `Review Words in Passage (${usedTargetWordSet.size}/${activePassage.targetWords.length})`}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {activePassage.targetWords.map((w) => {
+                const isUsed = usedTargetWordSet.has(w.id);
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => speak(w.word, speechRate)}
+                    className={`px-3 py-1.5 rounded-xl text-xs border flex items-center gap-1.5 transition-all cursor-pointer ${
+                      isUsed
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500 font-bold'
+                        : `${subtleCardCls} hover:opacity-90`
+                    }`}
+                  >
+                    {isUsed ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    ) : (
+                      <Circle className="w-3.5 h-3.5 opacity-50 shrink-0" />
+                    )}
+                    <span className="font-bold">{w.word}</span>
+                    <span className="opacity-70">— {w.meaning}</span>
+                    <Volume2 className="w-3 h-3 opacity-60 ml-0.5" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Translation & Tip toggles */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPassageVi((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subtleCardCls}`}
+            >
+              {showPassageVi ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              {showPassageVi
+                ? lang === 'vi'
+                  ? 'Ẩn dịch tiếng Việt'
+                  : 'Hide Translation'
+                : lang === 'vi'
+                ? 'Xem dịch tiếng Việt'
+                : 'Show Translation'}
+            </button>
+          </div>
+
+          {showPassageVi && (
+            <div className={`p-3.5 rounded-2xl text-xs leading-relaxed ${subtleCardCls}`}>
+              {activePassage.passageVi}
+            </div>
+          )}
+
+          {activePassage.readingTipsVi && (
+            <div className={`p-3 rounded-2xl text-xs flex items-start gap-2 ${subtleCardCls}`}>
+              <Lightbulb className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <span>{activePassage.readingTipsVi}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Recording & Transcript Card */}
+        <div className={`p-5 sm:p-6 rounded-3xl shadow-sm space-y-4 ${cardCls}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={isRecording ? stopRecording : startRecording}
+                className={`px-4 py-2.5 rounded-2xl font-bold text-sm flex items-center gap-2 transition-all cursor-pointer shadow-sm ${
+                  isRecording
+                    ? 'bg-rose-500 hover:bg-rose-600 text-white animate-pulse'
+                    : accentBtnCls
+                }`}
+              >
+                {isRecording ? (
+                  <>
+                    <MicOff className="w-4 h-4" />
+                    {lang === 'vi' ? 'Dừng đọc' : 'Stop Reading'}
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" />
+                    {lang === 'vi' ? 'Bấm để đọc theo' : 'Read Aloud'}
+                  </>
+                )}
+              </button>
+              <span className="text-xs font-mono font-bold opacity-75">
+                {formatDuration(elapsedSec)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRetryLesson}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subtleCardCls}`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {lang === 'vi' ? 'Đọc lại' : 'Reset'}
+            </button>
+          </div>
+
+          <textarea
+            rows={3}
+            value={fullDisplayTranscript}
+            onChange={(e) => {
+              if (isRecording) stopRecording();
+              setTranscript(e.target.value);
+              setInterimText('');
+            }}
+            placeholder={
+              lang === 'vi'
+                ? 'Bấm "Bấm để đọc theo" và đọc to đoạn văn phía trên...'
+                : 'Click "Read Aloud" and read the passage above...'
+            }
+            className={`w-full p-3.5 rounded-2xl text-sm outline-none resize-y border transition-colors ${
+              theme === 'cinema'
+                ? 'bg-[#0e0a07] border-amber-500/30 text-amber-100 placeholder:text-amber-200/35 focus:border-amber-400'
+                : theme === 'retro'
+                ? 'bg-[#faf4e8] border-amber-300 text-stone-900 placeholder:text-stone-400 focus:border-amber-600'
+                : 'bg-slate-50 border-slate-200 text-slate-800 placeholder:text-slate-400 focus:border-sky-500'
+            }`}
+          />
+
+          <button
+            type="button"
+            disabled={evaluating || !fullDisplayTranscript.trim()}
+            onClick={() => void handleEvaluate()}
+            className={`w-full py-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${accentBtnCls}`}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {lang === 'vi' ? 'Kiểm tra độ chính xác khi đọc' : 'Check Reading Accuracy'}
+          </button>
+        </div>
+
+        {/* Passage Feedback Card */}
+        {passageFeedback && (
+          <div className={`p-5 sm:p-6 rounded-3xl shadow-sm space-y-4 ${cardCls}`}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+                  <Award className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold">
+                    {lang === 'vi' ? 'Kết quả luyện đọc đoạn văn' : 'Reading Accuracy Result'}
+                  </h3>
+                  <p className={`text-xs ${mutedTextCls}`}>
+                    {lang === 'vi'
+                      ? `Khớp ${passageFeedback.matchedWordsCount}/${passageFeedback.totalWordsCount} từ • Từ tô xanh = chuẩn, tô đỏ = bấm vào để nghe lại`
+                      : `Matched ${passageFeedback.matchedWordsCount}/${passageFeedback.totalWordsCount} words • Green = matched, Red = click to listen`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="text-3xl font-black text-emerald-500">
+                {passageFeedback.accuracyScore}%
+              </div>
+            </div>
+
+            <div className={`p-4 rounded-2xl text-sm leading-relaxed ${subtleCardCls}`}>
+              {passageFeedback.feedbackVi}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // PRACTICE PHASE — TOPIC MODE
   if (!activeLesson) return null;
 
   return (
