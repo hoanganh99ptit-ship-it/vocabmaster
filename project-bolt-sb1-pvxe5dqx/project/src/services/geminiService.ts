@@ -1318,7 +1318,8 @@ This allows the learner to encounter and review multiple words from their chest 
 If a companion chest word is used, list it in the "companionChestWords" field. (Do not force words if they sound unnatural).
 
 CRITICAL PEDAGOGICAL RULES:
-- The sentence MUST be a real, meaningful English scenario (dialogue, action, narration) where the target word fits naturally.
+- The sentence MUST be a real, meaningful English scenario (dialogue, action, narration) with SPECIFIC, DECISIVE CONTEXT CLUES (such as contrast, cause-and-effect, concrete details, or a specific collocation) so that ONLY the target word makes logical and semantic sense in the blank.
+- NEVER write vague or generic sentences (e.g., NEVER write "She has a ______ attitude" or "It was a ______ decision") where multiple words could plausibly fit.
 - NEVER write meta-sentences defining the word (e.g. NEVER write "The word ______ means..." or "Learning ______ is helpful"). The word must be an organic part of the sentence itself.
 - In "fullSentence", include the target word in the exact form provided.
 - In "sentenceWithBlank", replace ONLY the target word with "______" (6 underscores). Keep punctuation intact.
@@ -1326,7 +1327,11 @@ CRITICAL PEDAGOGICAL RULES:
 - In "companionChestWords", output an array of string words from the user's chest that appear in the sentence (excluding the target word).
 - MANDATORY REQUIREMENT: Provide a full, natural Vietnamese translation of the entire fullSentence in "translation". NEVER leave "translation" empty or omitted.
 - Provide a helpful contextual hint in Vietnamese (describing the context clue or situational meaning).
-- Provide exactly 3 different English words (distractors) of the same part of speech that are plausible in general English, but incorrect in this specific context.
+- DISTRACTOR QUALITY (CRITICAL - NO AMBIGUOUS ANSWERS):
+  * Provide exactly 3 different English words (distractors) of the SAME part of speech as the target word.
+  * Each distractor MUST be grammatically valid in the blank's position, BUT MUST be SEMANTICALLY WRONG, CONTRADICTORY, or LOGICALLY IMPOSSIBLE given the sentence's context clues (e.g., antonyms, opposite actions, or unrelated concepts that clearly clash with the sentence meaning).
+  * NEVER use synonyms, near-synonyms, or words that could also make reasonable sense in the blank.
+  * SELF-CHECK BEFORE OUTPUT: Mentally plug each of the 3 distractors into "sentenceWithBlank". If ANY distractor also makes the sentence natural and logically valid, you MUST either strengthen the sentence's context clues or replace that distractor with a clearly incompatible word.
 - Return exactly ${batch.length} items in the same order as input.
 
 Target Vocabulary list:
