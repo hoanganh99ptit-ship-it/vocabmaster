@@ -1106,7 +1106,7 @@ export function TodoNotes() {
                             : mutedTextCls
                         }`}
                       />
-                      <h2
+                      <span
                         className={`text-xs font-bold tracking-wide uppercase truncate ${
                           group.isOverdue
                             ? 'text-rose-500'
@@ -1120,7 +1120,7 @@ export function TodoNotes() {
                         }`}
                       >
                         {group.label}
-                      </h2>
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
