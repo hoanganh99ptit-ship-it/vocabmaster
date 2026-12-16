@@ -89,6 +89,7 @@ export function TodoNotes() {
   const [filterCategory, setFilterCategory] = useState<TodoCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [groupByDate, setGroupByDate] = useState(true);
+  const [expandedDayOverrides, setExpandedDayOverrides] = useState<Record<string, boolean>>({});
   const [widgetPinned, setWidgetPinned] = useState<boolean>(() => isTodoWidgetPinned());
 
   // Inline edit state
@@ -205,6 +206,7 @@ export function TodoNotes() {
       label: string;
       isOverdue?: boolean;
       isToday?: boolean;
+      isPast?: boolean;
       items: TodoNote[];
     }> = [];
 
@@ -217,8 +219,15 @@ export function TodoNotes() {
       });
     }
 
-    const sortedDates = Array.from(byDateMap.keys()).sort((a, b) => a.localeCompare(b));
-    for (const dateKey of sortedDates) {
+    const allDateKeys = Array.from(byDateMap.keys());
+    const upcomingDates = allDateKeys
+      .filter((k) => k >= todayStr)
+      .sort((a, b) => a.localeCompare(b));
+    const pastDates = allDateKeys
+      .filter((k) => k < todayStr)
+      .sort((a, b) => b.localeCompare(a)); // Most recent past day first
+
+    for (const dateKey of upcomingDates) {
       groups.push({
         key: dateKey,
         label: formatDateHeading(dateKey),
@@ -232,6 +241,15 @@ export function TodoNotes() {
         key: 'no-date',
         label: lang === 'vi' ? 'Chưa đặt ngày' : 'No due date',
         items: noDateItems,
+      });
+    }
+
+    for (const dateKey of pastDates) {
+      groups.push({
+        key: dateKey,
+        label: formatDateHeading(dateKey),
+        isPast: true,
+        items: byDateMap.get(dateKey) || [],
       });
     }
 
@@ -396,7 +414,7 @@ export function TodoNotes() {
       ? 'text-stone-600'
       : 'text-slate-500';
 
-  const renderTodoCard = (item: TodoNote) => {
+  const renderTodoCard = (item: TodoNote, compact = false) => {
     const pBadge = getPriorityBadge(item.priority);
     const isOverdue = Boolean(item.dueDate && !item.completed && item.dueDate < todayStr);
     const isEditing = editingId === item.id;
@@ -407,7 +425,7 @@ export function TodoNotes() {
     return (
       <div
         key={item.id}
-        className={`rounded-2xl p-4 transition-all ${cardCls} ${
+        className={`${compact ? 'rounded-xl p-2.5' : 'rounded-2xl p-4'} transition-all ${cardCls} ${
           item.completed ? 'opacity-65' : ''
         } ${
           item.pinned && !item.completed
@@ -564,7 +582,7 @@ export function TodoNotes() {
                   {getCategoryLabel(item.category)}
                 </span>
 
-                {item.dueDate && (
+                {item.dueDate && (!compact || isOverdue) && (
                   <span
                     className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-lg border ${
                       isOverdue
@@ -1009,15 +1027,74 @@ export function TodoNotes() {
             </p>
           </div>
         ) : groupByDate ? (
-          <div className="space-y-5">
-            {groupedByDay.map((group) => {
+          (() => {
+            const isSearchingOrCompletedTab =
+              filterStatus === 'completed' || searchQuery.trim().length > 0;
+
+            const isGroupExpanded = (g: (typeof groupedByDay)[number]) => {
+              if (g.key in expandedDayOverrides) {
+                return expandedDayOverrides[g.key];
+              }
+              if (isSearchingOrCompletedTab) return true;
+              const allDone = g.items.every((i) => i.completed);
+              if (g.isPast && allDone) return false;
+              return true;
+            };
+
+            const toggleGroup = (g: (typeof groupedByDay)[number]) => {
+              const current = isGroupExpanded(g);
+              setExpandedDayOverrides((prev) => ({
+                ...prev,
+                [g.key]: !current,
+              }));
+            };
+
+            const activeGroups = groupedByDay.filter(
+              (g) => !(g.isPast && g.items.every((i) => i.completed))
+            );
+            const pastCompletedGroups = groupedByDay.filter(
+              (g) => g.isPast && g.items.every((i) => i.completed)
+            );
+
+            const renderDayColumn = (group: (typeof groupedByDay)[number]) => {
               const doneInGroup = group.items.filter((i) => i.completed).length;
+              const expanded = isGroupExpanded(group);
+              const pct =
+                group.items.length > 0
+                  ? Math.round((doneInGroup / group.items.length) * 100)
+                  : 0;
+
               return (
-                <section key={group.key} className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <div className="flex items-center gap-2">
+                <section
+                  key={group.key}
+                  className={`rounded-2xl border overflow-hidden transition-all ${cardCls} ${
+                    group.isOverdue
+                      ? theme === 'cinema'
+                        ? 'border-rose-500/40'
+                        : 'border-rose-300'
+                      : group.isToday
+                      ? theme === 'cinema'
+                        ? 'border-amber-500/45'
+                        : theme === 'retro'
+                        ? 'border-amber-400'
+                        : 'border-sky-300'
+                      : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group)}
+                    className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                      theme === 'cinema'
+                        ? 'bg-[#1a130e] hover:bg-[#221912]'
+                        : theme === 'retro'
+                        ? 'bg-amber-50/90 hover:bg-amber-100/70'
+                        : 'bg-slate-50/90 hover:bg-slate-100/80'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
                       <CalendarDays
-                        className={`w-4 h-4 ${
+                        className={`w-4 h-4 shrink-0 ${
                           group.isOverdue
                             ? 'text-rose-500'
                             : group.isToday
@@ -1030,7 +1107,7 @@ export function TodoNotes() {
                         }`}
                       />
                       <h2
-                        className={`text-xs sm:text-sm font-bold tracking-wide uppercase ${
+                        className={`text-xs font-bold tracking-wide uppercase truncate ${
                           group.isOverdue
                             ? 'text-rose-500'
                             : group.isToday
@@ -1039,33 +1116,117 @@ export function TodoNotes() {
                               : theme === 'retro'
                               ? 'text-amber-900'
                               : 'text-sky-700'
-                            : mutedTextCls
+                            : ''
                         }`}
                       >
                         {group.label}
                       </h2>
                     </div>
-                    <span
-                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          group.isOverdue
+                            ? 'bg-rose-500/15 text-rose-400'
+                            : doneInGroup === group.items.length
+                            ? 'bg-emerald-500/15 text-emerald-500'
+                            : theme === 'cinema'
+                            ? 'bg-[#2a2018] text-amber-300/90'
+                            : theme === 'retro'
+                            ? 'bg-amber-200/70 text-amber-900'
+                            : 'bg-slate-200/70 text-slate-700'
+                        }`}
+                      >
+                        {doneInGroup}/{group.items.length}
+                      </span>
+                      {expanded ? (
+                        <ChevronUp className="w-3.5 h-3.5 opacity-60" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 opacity-60" />
+                      )}
+                    </div>
+                  </button>
+
+                  {/* Thin progress bar */}
+                  <div className="h-0.5 w-full bg-black/10 dark:bg-white/5">
+                    <div
+                      className={`h-full transition-all duration-300 ${
                         group.isOverdue
-                          ? 'bg-rose-500/15 text-rose-400'
+                          ? 'bg-rose-500'
+                          : pct === 100
+                          ? 'bg-emerald-500'
                           : theme === 'cinema'
-                          ? 'bg-[#221a14] text-amber-300/80'
+                          ? 'bg-amber-400'
                           : theme === 'retro'
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'bg-amber-600'
+                          : 'bg-sky-500'
                       }`}
-                    >
-                      {doneInGroup}/{group.items.length}
-                    </span>
+                      style={{ width: `${pct}%` }}
+                    />
                   </div>
-                  <div className="space-y-2.5">
-                    {group.items.map((item) => renderTodoCard(item))}
-                  </div>
+
+                  {expanded && (
+                    <div className="p-2.5 space-y-2 max-h-[420px] overflow-y-auto">
+                      {group.items.map((item) => renderTodoCard(item, true))}
+                    </div>
+                  )}
                 </section>
               );
-            })}
-          </div>
+            };
+
+            return (
+              <div className="space-y-6">
+                {activeGroups.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+                    {activeGroups.map(renderDayColumn)}
+                  </div>
+                )}
+
+                {pastCompletedGroups.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <span className={`text-xs font-bold uppercase tracking-wider ${mutedTextCls}`}>
+                        {lang === 'vi'
+                          ? `Các ngày trước đã hoàn thành (${pastCompletedGroups.length} ngày)`
+                          : `Past completed days (${pastCompletedGroups.length})`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const anyCollapsed = pastCompletedGroups.some(
+                            (g) => !isGroupExpanded(g)
+                          );
+                          const nextOverrides = { ...expandedDayOverrides };
+                          pastCompletedGroups.forEach((g) => {
+                            nextOverrides[g.key] = anyCollapsed;
+                          });
+                          setExpandedDayOverrides(nextOverrides);
+                        }}
+                        className={`text-xs font-semibold hover:underline cursor-pointer ${
+                          theme === 'cinema'
+                            ? 'text-amber-400'
+                            : theme === 'retro'
+                            ? 'text-amber-800'
+                            : 'text-sky-600'
+                        }`}
+                      >
+                        {pastCompletedGroups.some((g) => !isGroupExpanded(g))
+                          ? lang === 'vi'
+                            ? 'Mở tất cả'
+                            : 'Expand all'
+                          : lang === 'vi'
+                          ? 'Thu gọn tất cả'
+                          : 'Collapse all'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
+                      {pastCompletedGroups.map(renderDayColumn)}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()
         ) : (
           filteredTodos.map((item) => renderTodoCard(item))
         )}
