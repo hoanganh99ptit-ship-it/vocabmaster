@@ -1215,65 +1215,79 @@ export async function generateClozeQuestions(
         };
       }
 
-      // Contextual sentences by part of speech incorporating companion chest word when available
+      // Varied contextual fallback templates by part of speech (never repeat the same sentence)
       const t = (v.type || '').toLowerCase();
-      let sentenceWithBlank = '';
-      let fullSentence = '';
-      let translation = '';
+      const buildTemplate = (enBefore: string, enAfter: string, viBefore: string, viAfter: string) => ({
+        sentenceWithBlank: `${enBefore}______${enAfter}`,
+        fullSentence: `${enBefore}${v.word}${enAfter}`,
+        translation: `${viBefore}${v.meaning}${viAfter}`,
+      });
 
-      const compText = companion ? ` (${companion.word}: ${companion.meaning})` : '';
+      const verbTemplates = [
+        buildTemplate('The project team collaborated closely to ', ' the main bottleneck before the deadline.', 'Nhóm dự án đã phối hợp chặt chẽ để ', ' nút thắt chính trước hạn chót.'),
+        buildTemplate('To stay competitive in a fast-changing market, companies must ', ' their core processes regularly.', 'Để duy trì sức cạnh tranh trong thị trường biến động, các công ty phải thường xuyên ', ' quy trình cốt lõi.'),
+        buildTemplate('After reviewing the feedback, she decided to ', ' her approach for the next presentation.', 'Sau khi xem xét góp ý, cô ấy quyết định ', ' cách tiếp cận cho buổi thuyết trình tới.'),
+        buildTemplate('Good mentors always encourage students to ', ' new ideas instead of fearing mistakes.', 'Người hướng dẫn giỏi luôn khuyến khích học viên ', ' những ý tưởng mới thay vì sợ sai.'),
+        buildTemplate('Without clear communication, small misunderstandings can quickly ', ' the entire workflow.', 'Nếu thiếu giao tiếp rõ ràng, những hiểu lầm nhỏ có thể nhanh chóng ', ' toàn bộ quy trình làm việc.'),
+      ];
 
-      if (t.includes('verb') || t.includes('động')) {
-        if (companion) {
-          sentenceWithBlank = `To foster better ${companion.word}, the team collaborated to ______ key challenges before launch.`;
-          fullSentence = `To foster better ${companion.word}, the team collaborated to ${v.word} key challenges before launch.`;
-          translation = `Để thúc đẩy ${companion.meaning} tốt hơn, nhóm đã phối hợp để ${v.meaning} các thách thức quan trọng trước khi ra mắt.`;
-        } else {
-          sentenceWithBlank = `The entire project team worked together to ______ all remaining challenges before launch.`;
-          fullSentence = `The entire project team worked together to ${v.word} all remaining challenges before launch.`;
-          translation = `Cả đội dự án đã cùng nhau làm việc để ${v.meaning} mọi khó khăn còn lại trước khi ra mắt.`;
-        }
-      } else if (t.includes('adj') || t.includes('tính')) {
-        if (companion) {
-          sentenceWithBlank = `Maintaining a ______ mindset helped them preserve ${companion.word} during the demanding crisis.`;
-          fullSentence = `Maintaining a ${v.word} mindset helped them preserve ${companion.word} during the demanding crisis.`;
-          translation = `Duy trì tư duy ${v.meaning} đã giúp họ bảo vệ ${companion.meaning} trong suốt cuộc khủng hoảng.`;
-        } else {
-          sentenceWithBlank = `Her ______ attitude and dedication inspired everyone during the demanding crisis.`;
-          fullSentence = `Her ${v.word} attitude and dedication inspired everyone during the demanding crisis.`;
-          translation = `Thái độ ${v.meaning} và sự tận tâm của cô ấy đã truyền cảm hứng cho mọi người trong suốt cuộc khủng hoảng.`;
-        }
-      } else if (t.includes('adv') || t.includes('trạng')) {
-        if (companion) {
-          sentenceWithBlank = `The specialist analyzed the ${companion.word} ______ to ensure complete accuracy before reporting.`;
-          fullSentence = `The specialist analyzed the ${companion.word} ${v.word} to ensure complete accuracy before reporting.`;
-          translation = `Chuyên gia đã phân tích ${companion.meaning} một cách ${v.meaning} để đảm bảo độ chính xác tuyệt đối trước khi báo cáo.`;
-        } else {
-          sentenceWithBlank = `The specialist analyzed the data ______ to ensure complete accuracy before reporting.`;
-          fullSentence = `The specialist analyzed the data ${v.word} to ensure complete accuracy before reporting.`;
-          translation = `Chuyên gia đã phân tích dữ liệu một cách ${v.meaning} để đảm bảo độ chính xác tuyệt đối trước khi báo cáo.`;
-        }
-      } else {
-        if (companion) {
-          sentenceWithBlank = `Building a clear ______ allowed the organization to achieve meaningful ${companion.word}.`;
-          fullSentence = `Building a clear ${v.word} allowed the organization to achieve meaningful ${companion.word}.`;
-          translation = `Xây dựng một ${v.meaning} rõ ràng đã cho phép tổ chức đạt được ${companion.meaning} có ý nghĩa.`;
-        } else {
-          sentenceWithBlank = `Establishing a strong foundation is an essential ______ for achieving meaningful success in life.`;
-          fullSentence = `Establishing a strong foundation is an essential ${v.word} for achieving meaningful success in life.`;
-          translation = `Xây dựng một nền tảng vững chắc là một ${v.meaning} thiết yếu để đạt được thành công có ý nghĩa trong cuộc sống.`;
-        }
-      }
+      const adjTemplates = [
+        buildTemplate('Her ', ' perspective helped the group see a solution nobody else had noticed.', 'Góc nhìn ', ' của cô ấy đã giúp cả nhóm nhìn ra giải pháp mà chưa ai để ý.'),
+        buildTemplate('We need a more ', ' plan if we want to finish this phase on schedule.', 'Chúng ta cần một kế hoạch ', ' hơn nếu muốn hoàn thành giai đoạn này đúng tiến độ.'),
+        buildTemplate('Even in a ', ' environment, staying calm allows you to make better decisions.', 'Ngay cả trong một môi trường ', ', việc giữ bình tĩnh giúp bạn đưa ra quyết định sáng suốt hơn.'),
+        buildTemplate('The speaker gave a ', ' explanation that made the complex topic easy to follow.', 'Diễn giả đã đưa ra lời giải thích ', ' giúp chủ đề phức tạp trở nên dễ hiểu.'),
+        buildTemplate('Taking a ', ' break between study sessions often improves long-term retention.', 'Việc nghỉ ngơi một cách ', ' giữa các buổi học thường giúp ghi nhớ lâu hơn.'),
+      ];
+
+      const advTemplates = [
+        buildTemplate('The analyst reviewed every figure ', ' before submitting the final report.', 'Nhà phân tích đã rà soát từng con số một cách ', ' trước khi nộp báo cáo cuối cùng.'),
+        buildTemplate('Technology is evolving ', ', so continuous learning has become essential.', 'Công nghệ đang phát triển ', ', vì vậy việc học hỏi liên tục trở nên thiết yếu.'),
+        buildTemplate('She handled the unexpected client request ', ' and earned praise from her manager.', 'Cô ấy đã xử lý yêu cầu bất ngờ của khách hàng một cách ', ' và nhận được lời khen từ quản lý.'),
+        buildTemplate('If you practice ', ' for twenty minutes a day, your fluency will improve noticeably.', 'Nếu bạn luyện tập một cách ', ' 20 phút mỗi ngày, độ trôi chảy sẽ cải thiện rõ rệt.'),
+      ];
+
+      const phraseTemplates = [
+        buildTemplate('In today’s discussion, the team focused on how to ', ' during the upcoming quarter.', 'Trong buổi thảo luận hôm nay, cả nhóm tập trung vào cách ', ' trong quý tới.'),
+        buildTemplate('Many learners find it helpful to ', ' when they want to make real progress.', 'Nhiều người học thấy việc ', ' rất hữu ích khi muốn tạo ra tiến bộ thực sự.'),
+        buildTemplate('Before making a major commitment, it is wise to ', ' and weigh the pros and cons.', 'Trước khi đưa ra cam kết lớn, bạn nên ', ' và cân nhắc kỹ mặt lợi hại.'),
+        buildTemplate('At the workshop, the coach demonstrated practical ways to ', ' in everyday situations.', 'Tại buổi workshop, huấn luyện viên đã minh họa các cách thực tế để ', ' trong tình huống hằng ngày.'),
+        buildTemplate('Consistent habits make it much easier to ', ' over the long run.', 'Thói quen đều đặn giúp việc ', ' trở nên dễ dàng hơn nhiều về lâu dài.'),
+      ];
+
+      const nounTemplates = [
+        buildTemplate('Developing a reliable ', ' takes patience, feedback, and daily practice.', 'Việc xây dựng một ', ' đáng tin cậy đòi hỏi sự kiên nhẫn, phản hồi và luyện tập hằng ngày.'),
+        buildTemplate('During the meeting, everyone agreed that ', ' should be our top priority this month.', 'Trong cuộc họp, mọi người đều đồng ý rằng ', ' nên là ưu tiên hàng đầu trong tháng này.'),
+        buildTemplate('A deeper understanding of ', ' can open up new opportunities in your career.', 'Hiểu sâu hơn về ', ' có thể mở ra nhiều cơ hội mới trong sự nghiệp của bạn.'),
+        buildTemplate('The article highlighted the growing impact of ', ' on modern daily life.', 'Bài báo đã nhấn mạnh tác động ngày càng tăng của ', ' đối với đời sống hiện đại.'),
+        buildTemplate('Without proper ', ', even a great idea is difficult to put into action.', 'Nếu thiếu ', ' phù hợp, ngay cả một ý tưởng tuyệt vời cũng khó triển khai thành hành động.'),
+      ];
+
+      const pool =
+        t.includes('phr') || v.word.trim().includes(' ')
+          ? phraseTemplates
+          : t.includes('verb') || t.includes('động')
+          ? verbTemplates
+          : t.includes('adj') || t.includes('tính')
+          ? adjTemplates
+          : t.includes('adv') || t.includes('trạng')
+          ? advTemplates
+          : nounTemplates;
+
+      const chosen = pool[i % pool.length];
+      const sentenceWithBlank = chosen.sentenceWithBlank;
+      const fullSentence = chosen.fullSentence;
+      const translation = chosen.translation;
+      const compText = '';
 
       return {
         vocab: v,
         sentenceWithBlank,
         fullSentence,
         translation,
-        hint: `Bắt đầu bằng: ${firstLetter}... | Nghĩa: ${v.meaning}${compText ? ` | Ôn kèm: ${companion?.word}` : ''}`,
+        hint: `Bắt đầu bằng: ${firstLetter}... | Nghĩa: ${v.meaning}${compText}`,
         options,
         correctIndex,
-        companionChestWords: companionList,
+        companionChestWords: [],
       };
     });
   };
@@ -1283,17 +1297,17 @@ export async function generateClozeQuestions(
     return fallbackQuestions(targetVocabs);
   }
 
-  // Batch targetVocabs in chunks of 5 for speed, quota efficiency, and parallel completion
-  const BATCH_SIZE = 5;
+  // Batch targetVocabs in chunks of 10 and run sequentially to avoid 429 burst rate-limits
+  const BATCH_SIZE = 10;
   const batches: Vocabulary[][] = [];
   for (let i = 0; i < targetVocabs.length; i += BATCH_SIZE) {
     batches.push(targetVocabs.slice(i, i + BATCH_SIZE));
   }
 
   try {
-    const batchResults = await Promise.all(
-      batches.map(async (batch) => {
-        try {
+    const batchResults: ClozeQuestion[][] = [];
+    for (const batch of batches) {
+      try {
           const itemsText = batch
             .map(
               (v, idx) =>
@@ -1378,10 +1392,11 @@ Return strictly a JSON array matching this schema:
           }>>(text);
 
           if (!Array.isArray(parsed) || parsed.length === 0) {
-            return fallbackQuestions(batch);
+            batchResults.push(fallbackQuestions(batch));
+            continue;
           }
 
-          return batch.map((vocab, idx) => {
+          batchResults.push(batch.map((vocab, idx) => {
             const generated =
               parsed.find((p) => p.id === vocab.id) ||
               parsed.find((p) => String(p.id).trim() === String(idx + 1)) ||
@@ -1487,13 +1502,12 @@ Return strictly a JSON array matching this schema:
               correctIndex,
               companionChestWords,
             };
-          });
+          }));
         } catch (batchErr) {
           console.warn('[GeminiService] Batch generation failed, falling back to smart local context for this batch:', batchErr);
-          return fallbackQuestions(batch);
+          batchResults.push(fallbackQuestions(batch));
         }
-      })
-    );
+    }
 
     const flattened = batchResults.flat();
     return flattened.length > 0 ? flattened : fallbackQuestions(targetVocabs);
